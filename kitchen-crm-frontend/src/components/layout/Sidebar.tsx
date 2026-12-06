@@ -24,6 +24,7 @@ import {
   BellRing,
   Ruler,
   Palette,
+  CalendarCheck,
 } from 'lucide-react';
 import clsx from 'clsx';
 import logo from '../../assets/logo.png';
@@ -101,6 +102,13 @@ const navGroups: NavGroup[] = [
     items: [
       { label: 'Architects', path: ROUTES.ARCHITECTS, icon: <Building2 size={18} />, permission: 'architects.view' },
       { label: 'Staff', path: ROUTES.STAFF, icon: <IdCard size={18} />, adminOnly: true },
+      {
+        label: 'Attendance',
+        path: ROUTES.ATTENDANCE,
+        icon: <CalendarCheck size={18} />,
+        // Their own days, their leave, or everyone's register: shown while any of it is allowed.
+        permission: ['attendance.mark', 'attendance.leave', 'attendance.register'],
+      },
     ],
   },
   {

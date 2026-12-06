@@ -218,7 +218,29 @@ public class PermissionInterceptor implements HandlerInterceptor {
             new Rule(Set.of("POST"), "/api/v1/architects/*/notes", Permission.ARCHITECTS_EDIT),
             new Rule(Set.of("POST"), "/api/v1/architects", Permission.ARCHITECTS_ADD),
             new Rule(Set.of("PUT"), "/api/v1/architects/*", Permission.ARCHITECTS_EDIT),
-            new Rule(Set.of("DELETE"), "/api/v1/architects/*", Permission.ARCHITECTS_DELETE)
+            new Rule(Set.of("DELETE"), "/api/v1/architects/*", Permission.ARCHITECTS_DELETE),
+
+            // ---- attendance. Reading the office rules is open here and checked in
+            // AttendanceController (any attendance permission may read them); changing them and the
+            // holidays keeps the administrator's role check on the controller. Whatever else appears
+            // under /attendance later is closed by the last rule until it gets its own.
+            new Rule(ANY, "/api/v1/attendance/settings", null),
+            new Rule(ANY, "/api/v1/attendance/holidays", null),
+            new Rule(ANY, "/api/v1/attendance/holidays/*", null),
+            new Rule(READ, "/api/v1/attendance/me/today", Permission.ATTENDANCE_MARK),
+            new Rule(READ, "/api/v1/attendance/me/month", Permission.ATTENDANCE_MARK),
+            new Rule(Set.of("POST"), "/api/v1/attendance/check-in", Permission.ATTENDANCE_MARK),
+            new Rule(Set.of("POST"), "/api/v1/attendance/check-out", Permission.ATTENDANCE_MARK),
+            new Rule(READ, "/api/v1/attendance/today", Permission.ATTENDANCE_REGISTER),
+            new Rule(READ, "/api/v1/attendance/register", Permission.ATTENDANCE_REGISTER),
+            new Rule(READ, "/api/v1/attendance/register/export", Permission.ATTENDANCE_REGISTER),
+            new Rule(Set.of("PUT"), "/api/v1/attendance/records", Permission.ATTENDANCE_CORRECT),
+            new Rule(Set.of("POST"), "/api/v1/attendance/leave", Permission.ATTENDANCE_LEAVE),
+            new Rule(READ, "/api/v1/attendance/leave/mine", Permission.ATTENDANCE_LEAVE),
+            new Rule(Set.of("PUT"), "/api/v1/attendance/leave/*/cancel", Permission.ATTENDANCE_LEAVE),
+            new Rule(READ, "/api/v1/attendance/leave", Permission.ATTENDANCE_APPROVE_LEAVE),
+            new Rule(Set.of("PUT"), "/api/v1/attendance/leave/*/decide", Permission.ATTENDANCE_APPROVE_LEAVE),
+            new Rule(ANY, "/api/v1/attendance/**", Permission.ATTENDANCE_REGISTER)
     );
 
     private static final AntPathMatcher MATCHER = new AntPathMatcher();

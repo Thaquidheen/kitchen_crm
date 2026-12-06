@@ -1,0 +1,26 @@
+package com.fleetmanagement.kitchencrmbackend.modules.attendance.dto;
+
+import lombok.Getter;
+import lombok.NoArgsConstructor;
+import lombok.Setter;
+
+import java.math.BigDecimal;
+
+/** One staff member on the Today board. */
+@Getter
+@Setter
+@NoArgsConstructor
+public class TodayBoardRowDto {
+    private Long userId;
+    private String name;
+    private String staffTypeLabel;
+    /** A DayStatus name, see AttendanceDayDto */
+    private String status;
+    private Boolean late;
+    /** "09:42" or null */
+    private String checkInAt;
+    private String checkOutAt;
+    /** Hours so far while IN; hours worked after check-out. Two decimals. */
+    private BigDecimal hours;
+    private LeaveSummaryDto leave;
+}

@@ -50,6 +50,7 @@ import VendorsPage from '../pages/vendors/VendorsPage';
 import ArchitectsPage from '../pages/architects/ArchitectsPage';
 import StaffPage from '../pages/staff/StaffPage';
 import PermissionsPage from '../pages/permissions/PermissionsPage';
+import AttendancePage from '../pages/attendance/AttendancePage';
 
 // Site measurement / laser meter
 import SiteMeasurementPage from '../pages/site-measurement/SiteMeasurementPage';
@@ -210,6 +211,12 @@ const routes = [
           {
             path: ROUTES.ARCHITECTS,
             element: <ArchitectsPage />,
+          },
+
+          // Attendance (staff and the administrator; the page shows each tab only to who may open it)
+          {
+            path: ROUTES.ATTENDANCE,
+            element: <AttendancePage />,
           },
 
           // Component Showcases (dev only)

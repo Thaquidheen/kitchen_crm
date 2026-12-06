@@ -67,6 +67,8 @@ export const ROUTES = {
 
   // Staff routes
   STAFF: '/staff',
+  // Check in / out, the register, leave and office rules (each tab follows its own permission)
+  ATTENDANCE: '/attendance',
   PERMISSIONS: '/permissions',
 
   // Laser meter: settings for everyone; Device Lab + adapters tabs for admins
