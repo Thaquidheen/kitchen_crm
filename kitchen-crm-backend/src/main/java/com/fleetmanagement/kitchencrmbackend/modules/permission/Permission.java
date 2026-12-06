@@ -137,6 +137,20 @@ public enum Permission {
     TASKS_MINE("tasks.mine", "To-dos and tasks", "Tasks given to them",
             "See the tasks the administrator gave them, reply to them and mark them done.", true, false),
 
+    // ---- attendance. The office rules and holidays stay with the administrator (role check on
+    // AttendanceController); the administrator does not check in and is not in the register.
+    ATTENDANCE_MARK("attendance.mark", "Attendance", "Check in and out",
+            "Check in when they start and out when they leave; see their own attendance.", true, false),
+    ATTENDANCE_LEAVE("attendance.leave", "Attendance", "Ask for leave",
+            "Ask for leave and see their own requests.", true, false),
+    ATTENDANCE_REGISTER("attendance.register", "Attendance", "See everyone's attendance",
+            "Open the Today board and the monthly register, and export it.", false, false),
+    ATTENDANCE_CORRECT("attendance.correct", "Attendance", "Correct attendance",
+            "Set or clear someone's check-in and check-out times, with a reason.", false, false,
+            "attendance.register"),
+    ATTENDANCE_APPROVE_LEAVE("attendance.approve_leave", "Attendance", "Approve leave",
+            "Approve or refuse leave requests.", false, false, "attendance.register"),
+
     DESIGNS_VIEW("designs.view", "Designs", "See designs",
             "Open the Designs page. Admin staff see every design, a designer only the designs given to them.",
             true, false, null, Set.of("ADMIN_STAFF", "DESIGNER")),

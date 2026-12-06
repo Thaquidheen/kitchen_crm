@@ -1,0 +1,56 @@
+package com.fleetmanagement.kitchencrmbackend.modules.permission.web;
+
+import com.fleetmanagement.kitchencrmbackend.modules.permission.Permission;
+import org.junit.jupiter.api.Test;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+
+/** Which permission each attendance address needs (the "attendance" block of PermissionInterceptor). */
+class AttendanceRulesInterceptorTest {
+
+    private static final String BASE = "/api/v1/attendance";
+
+    @Test
+    void ownAttendanceNeedsCheckInAndOut() {
+        assertEquals(Permission.ATTENDANCE_MARK, PermissionInterceptor.needed("GET", BASE + "/me/today"));
+        assertEquals(Permission.ATTENDANCE_MARK, PermissionInterceptor.needed("HEAD", BASE + "/me/today"));
+        assertEquals(Permission.ATTENDANCE_MARK, PermissionInterceptor.needed("GET", BASE + "/me/month"));
+        assertEquals(Permission.ATTENDANCE_MARK, PermissionInterceptor.needed("POST", BASE + "/check-in"));
+        assertEquals(Permission.ATTENDANCE_MARK, PermissionInterceptor.needed("POST", BASE + "/check-out"));
+    }
+
+    @Test
+    void everyonesAttendance() {
+        assertEquals(Permission.ATTENDANCE_REGISTER, PermissionInterceptor.needed("GET", BASE + "/today"));
+        assertEquals(Permission.ATTENDANCE_REGISTER, PermissionInterceptor.needed("GET", BASE + "/register"));
+        assertEquals(Permission.ATTENDANCE_REGISTER, PermissionInterceptor.needed("GET", BASE + "/register/export"));
+        assertEquals(Permission.ATTENDANCE_CORRECT, PermissionInterceptor.needed("PUT", BASE + "/records"));
+    }
+
+    @Test
+    void leave() {
+        assertEquals(Permission.ATTENDANCE_LEAVE, PermissionInterceptor.needed("POST", BASE + "/leave"));
+        assertEquals(Permission.ATTENDANCE_LEAVE, PermissionInterceptor.needed("GET", BASE + "/leave/mine"));
+        assertEquals(Permission.ATTENDANCE_LEAVE, PermissionInterceptor.needed("PUT", BASE + "/leave/7/cancel"));
+        assertEquals(Permission.ATTENDANCE_APPROVE_LEAVE, PermissionInterceptor.needed("GET", BASE + "/leave"));
+        assertEquals(Permission.ATTENDANCE_APPROVE_LEAVE, PermissionInterceptor.needed("PUT", BASE + "/leave/7/decide"));
+        // an id Spring would also read as 7 is caught by the same one-segment rule
+        assertEquals(Permission.ATTENDANCE_APPROVE_LEAVE, PermissionInterceptor.needed("PUT", BASE + "/leave/0x7/decide"));
+    }
+
+    @Test
+    void rulesAndHolidaysAreOpenHereAndCheckedOnTheController() {
+        assertNull(PermissionInterceptor.needed("GET", BASE + "/settings"));
+        assertNull(PermissionInterceptor.needed("PUT", BASE + "/settings"));
+        assertNull(PermissionInterceptor.needed("POST", BASE + "/holidays"));
+        assertNull(PermissionInterceptor.needed("DELETE", BASE + "/holidays/3"));
+    }
+
+    @Test
+    void anythingElseUnderAttendanceIsClosed() {
+        assertEquals(Permission.ATTENDANCE_REGISTER, PermissionInterceptor.needed("GET", BASE + "/something-new"));
+        assertEquals(Permission.ATTENDANCE_REGISTER, PermissionInterceptor.needed("DELETE", BASE + "/records"));
+        assertEquals(Permission.ATTENDANCE_REGISTER, PermissionInterceptor.needed("GET", BASE + "/me/today/extra"));
+    }
+}

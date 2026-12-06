@@ -1,0 +1,182 @@
+/**
+ * Attendance API - RTK Query endpoints under /api/v1/attendance.
+ *
+ * Every time is stamped by the server clock: a check-in or check-out sends at most a note, never
+ * a time from the browser.
+ */
+import { baseApi } from '@/app/baseApi';
+import type { ApiResponse } from '@/types/api.types';
+import type {
+  AskLeaveBody,
+  AttendanceDay,
+  AttendanceRegister,
+  AttendanceRules,
+  AttendanceSettings,
+  LeaveRequest,
+  MyMonth,
+  MyToday,
+  TodayRow,
+  CorrectRecordBody,
+} from './types';
+
+const unwrap = <T,>(fallback: string) => (r: ApiResponse<T>): T => {
+  if (r.success) {return r.data as T;}
+  throw new Error(r.message || fallback);
+};
+
+// The tag is added here rather than in baseApi so the whole module lives in this folder.
+// Tags: ME = the signed-in person's own day, month and requests; BOARD = the Today board and the
+// register; LEAVE = the requests list; SETTINGS = rules and holidays. A check-in changes the
+// person's own day and the board; a correction, a decision or a rule change can change anybody's
+// day, so those refresh everything.
+const api = baseApi.enhanceEndpoints({ addTagTypes: ['Attendance'] });
+const ME = { type: 'Attendance', id: 'ME' } as const;
+const BOARD = { type: 'Attendance', id: 'BOARD' } as const;
+const LEAVE = { type: 'Attendance', id: 'LEAVE' } as const;
+const SETTINGS = { type: 'Attendance', id: 'SETTINGS' } as const;
+
+export const attendanceAPI = api.injectEndpoints({
+  endpoints: (builder) => ({
+    getMyToday: builder.query<MyToday, void>({
+      query: () => '/attendance/me/today',
+      transformResponse: unwrap<MyToday>('Failed to load your attendance'),
+      providesTags: [ME],
+    }),
+    checkIn: builder.mutation<MyToday, { note?: string } | void>({
+      query: (body) => ({ url: '/attendance/check-in', method: 'POST', body: body ?? {} }),
+      transformResponse: unwrap<MyToday>('Could not check in'),
+      invalidatesTags: [ME, BOARD],
+    }),
+    checkOut: builder.mutation<MyToday, { note?: string } | void>({
+      query: (body) => ({ url: '/attendance/check-out', method: 'POST', body: body ?? {} }),
+      transformResponse: unwrap<MyToday>('Could not check out'),
+      invalidatesTags: [ME, BOARD],
+    }),
+    getMyMonth: builder.query<MyMonth, string>({
+      query: (month) => ({ url: '/attendance/me/month', params: { month } }),
+      transformResponse: unwrap<MyMonth>('Failed to load your month'),
+      providesTags: [ME],
+    }),
+
+    getTodayBoard: builder.query<TodayRow[], void>({
+      query: () => '/attendance/today',
+      transformResponse: (r: ApiResponse<TodayRow[]>) => unwrap<TodayRow[]>('Failed to load today')(r) ?? [],
+      providesTags: [BOARD],
+    }),
+    getRegister: builder.query<AttendanceRegister, string>({
+      query: (month) => ({ url: '/attendance/register', params: { month } }),
+      transformResponse: unwrap<AttendanceRegister>('Failed to load the register'),
+      providesTags: [BOARD],
+    }),
+    /** Downloads the month as an Excel file (built by the server; needs the sign-in token, so not a plain link). */
+    downloadRegister: builder.mutation<null, string>({
+      query: (month) => ({
+        url: '/attendance/register/export',
+        params: { month },
+        responseHandler: async (response) => {
+          if (!response.ok) {return response.json().catch(() => null);}
+          const blob = await response.blob();
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = `attendance-${month}.xlsx`;
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+          setTimeout(() => URL.revokeObjectURL(url), 1000);
+          return null;
+        },
+      }),
+    }),
+    correctRecord: builder.mutation<AttendanceDay, CorrectRecordBody>({
+      query: (body) => ({ url: '/attendance/records', method: 'PUT', body }),
+      transformResponse: unwrap<AttendanceDay>('Could not save the times'),
+      // The person's own screens show the day too.
+      invalidatesTags: [BOARD, ME],
+    }),
+
+    askLeave: builder.mutation<LeaveRequest, AskLeaveBody>({
+      query: (body) => ({ url: '/attendance/leave', method: 'POST', body }),
+      transformResponse: unwrap<LeaveRequest>('Could not send the request'),
+      invalidatesTags: [LEAVE],
+    }),
+    getMyLeave: builder.query<LeaveRequest[], void>({
+      query: () => '/attendance/leave/mine',
+      transformResponse: (r: ApiResponse<LeaveRequest[]>) => unwrap<LeaveRequest[]>('Failed to load your requests')(r) ?? [],
+      providesTags: [LEAVE],
+    }),
+    cancelLeave: builder.mutation<LeaveRequest, number>({
+      query: (id) => ({ url: `/attendance/leave/${id}/cancel`, method: 'PUT' }),
+      transformResponse: unwrap<LeaveRequest>('Could not cancel the request'),
+      // An approved leave that is taken back no longer covers its days.
+      invalidatesTags: [LEAVE, ME, BOARD],
+    }),
+    getLeaveRequests: builder.query<LeaveRequest[], 'PENDING' | 'ALL'>({
+      query: (status) => ({ url: '/attendance/leave', params: { status } }),
+      transformResponse: (r: ApiResponse<LeaveRequest[]>) => unwrap<LeaveRequest[]>('Failed to load leave requests')(r) ?? [],
+      providesTags: [LEAVE],
+    }),
+    decideLeave: builder.mutation<LeaveRequest, { id: number; approve: boolean; note?: string }>({
+      query: ({ id, ...body }) => ({ url: `/attendance/leave/${id}/decide`, method: 'PUT', body }),
+      transformResponse: unwrap<LeaveRequest>('Could not save the decision'),
+      invalidatesTags: [LEAVE, ME, BOARD],
+    }),
+
+    getAttendanceSettings: builder.query<AttendanceSettings, void>({
+      query: () => '/attendance/settings',
+      transformResponse: unwrap<AttendanceSettings>('Failed to load the office rules'),
+      providesTags: [SETTINGS],
+    }),
+    saveAttendanceRules: builder.mutation<AttendanceSettings, AttendanceRules>({
+      query: (body) => ({ url: '/attendance/settings', method: 'PUT', body }),
+      transformResponse: unwrap<AttendanceSettings>('Could not save the office rules'),
+      // Office hours and weekly offs change how every day reads.
+      invalidatesTags: [SETTINGS, ME, BOARD],
+    }),
+    // Both answer with the whole settings (rules, start date and the holiday list as it now stands).
+    addHoliday: builder.mutation<AttendanceSettings, { date: string; name: string }>({
+      query: (body) => ({ url: '/attendance/holidays', method: 'POST', body }),
+      transformResponse: unwrap<AttendanceSettings>('Could not add the holiday'),
+      invalidatesTags: [SETTINGS, ME, BOARD],
+    }),
+    deleteHoliday: builder.mutation<AttendanceSettings, number>({
+      query: (id) => ({ url: `/attendance/holidays/${id}`, method: 'DELETE' }),
+      transformResponse: unwrap<AttendanceSettings>('Could not remove the holiday'),
+      invalidatesTags: [SETTINGS, ME, BOARD],
+    }),
+  }),
+  overrideExisting: false,
+});
+
+export const {
+  useGetMyTodayQuery,
+  useCheckInMutation,
+  useCheckOutMutation,
+  useGetMyMonthQuery,
+  useGetTodayBoardQuery,
+  useGetRegisterQuery,
+  useDownloadRegisterMutation,
+  useCorrectRecordMutation,
+  useAskLeaveMutation,
+  useGetMyLeaveQuery,
+  useCancelLeaveMutation,
+  useGetLeaveRequestsQuery,
+  useDecideLeaveMutation,
+  useGetAttendanceSettingsQuery,
+  useSaveAttendanceRulesMutation,
+  useAddHolidayMutation,
+  useDeleteHolidayMutation,
+} = attendanceAPI;
+
+/**
+ * The server's today (yyyy-MM-dd), from the settings answer; undefined until it has come. The
+ * screens go by it rather than the browser's calendar, which can be on another day (a wrong clock,
+ * another timezone). Anyone who may open an attendance tab may read the settings.
+ */
+export const useServerToday = (): string | undefined => useGetAttendanceSettingsQuery().data?.today;
+
+/** The server's message for a refused call (the envelope's message), else the fallback. */
+export const errorText = (e: unknown, fallback: string): string => {
+  const err = e as { data?: { message?: string }; message?: string } | undefined;
+  return err?.data?.message || err?.message || fallback;
+};

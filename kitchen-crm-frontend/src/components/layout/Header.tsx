@@ -14,6 +14,7 @@ import { ROUTES } from '../../routes/routes.config';
 import { Dropdown } from '../ui';
 import { ChangePasswordModal } from '../../features/auth/components/ChangePasswordModal';
 import { NotificationBell } from './NotificationBell';
+import { CheckInButton } from '../../features/attendance/components/CheckInButton';
 import { useUnlockReportingMutation } from '../../features/finance/financeAccessAPI';
 import { unlocked } from '../../features/finance/financeAccessSlice';
 import toast from 'react-hot-toast';
@@ -106,7 +107,7 @@ export const Header = ({ onMenuClick, showMenuButton = false }: HeaderProps) => 
   return (
     // Above the page's own sticky bars (the quotation header is z-20), so the menus that open from
     // here (account, notifications) are never covered by them.
-    <header className="relative z-30 h-[58px] bg-background-800 border-b border-background-600 flex items-center gap-3.5 px-3 sm:px-5 shrink-0">
+    <header className="relative z-30 h-[58px] bg-background-800 border-b border-background-600 flex items-center gap-2 sm:gap-3.5 px-3 sm:px-5 shrink-0">
       {showMenuButton && (
         <button
           onClick={onMenuClick}
@@ -137,6 +138,9 @@ export const Header = ({ onMenuClick, showMenuButton = false }: HeaderProps) => 
       </div>
 
       <div className="flex-1" />
+
+      {/* Check in / Check out for staff (renders nothing for the administrator or without attendance.mark) */}
+      <CheckInButton />
 
       {/* Day / Night segmented toggle */}
       <div className="flex gap-0.5 p-[3px] rounded-[10px] bg-background-700 border border-background-600">
