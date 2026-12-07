@@ -11,6 +11,8 @@ import { gpsHelp, phoneKind, type PhoneIssue } from '../location';
  */
 export const LocationPrompt: React.FC<{
   issue: PhoneIssue;
+  /** The browser's location question was never answered. */
+  unanswered?: boolean;
   action: 'in' | 'out';
   /** Looking for the location again. */
   retrying: boolean;
@@ -19,11 +21,21 @@ export const LocationPrompt: React.FC<{
   onRetry: () => void;
   onSkip: () => void;
   onClose: () => void;
-}> = ({ issue, action, retrying, sending, onRetry, onSkip, onClose }) => {
-  const help = gpsHelp(issue, phoneKind(typeof navigator === 'undefined' ? '' : navigator.userAgent));
+}> = ({ issue, unanswered, action, retrying, sending, onRetry, onSkip, onClose }) => {
+  const help = gpsHelp(issue, phoneKind(typeof navigator === 'undefined' ? '' : navigator.userAgent), unanswered);
   const verb = action === 'in' ? 'Check in' : 'Check out';
+  // While looking again (or sending) the question cannot be dismissed: closing it would not stop
+  // the check-in or check-out that is already under way.
+  const busy = retrying || sending;
   return (
-    <Modal isOpen onClose={onClose} title={help.title} size="sm">
+    <Modal
+      isOpen
+      onClose={busy ? () => {} : onClose}
+      title={help.title}
+      size="sm"
+      showCloseButton={!busy}
+      closeOnOverlayClick={!busy}
+    >
       <ModalBody>
         <div className="space-y-3 text-[13.5px] text-text-700">
           <div className="flex gap-3 items-start">
@@ -44,7 +56,8 @@ export const LocationPrompt: React.FC<{
           )}
           <p className="text-[12px] text-text-500">
             Your location is only taken when you {action === 'in' ? 'check in' : 'check out'}, to show whether you were
-            at the office. If you go on without it, today is marked “no location”.
+            at the office. If you go on without it, this {action === 'in' ? 'check-in' : 'check-out'} is marked “no
+            location”.
           </p>
         </div>
       </ModalBody>

@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
+  fixUnanswered,
   fmtDistance,
   getPhoneLocation,
   gpsHelp,
@@ -75,16 +76,25 @@ describe('asking the phone', () => {
     expect(calls).toHaveLength(0);
   });
 
-  it('gives up on a question nobody answers instead of spinning for ever', async () => {
+  it('gives up on a question nobody answers after one wait, without a second try', async () => {
     vi.useFakeTimers();
     try {
-      const { geo } = fakeGeo(['never', 'never']);
+      const { geo, calls } = fakeGeo(['never', 'never']);
       const result = getPhoneLocation(geo, true, 1000);
-      await vi.advanceTimersByTimeAsync(2100);
-      await expect(result).resolves.toEqual({ ok: false, issue: 'TIMEOUT' });
+      await vi.advanceTimersByTimeAsync(1100);
+      await expect(result).resolves.toEqual({ ok: false, issue: 'TIMEOUT', unanswered: true });
+      expect(calls).toHaveLength(1);
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it('tells a phone that was too slow from a question nobody answered', async () => {
+    const { geo } = fakeGeo([{ code: 3 }, { code: 3 }]);
+    const fix = await getPhoneLocation(geo, true);
+    expect(fixUnanswered(fix)).toBe(false);
+    expect(fixUnanswered({ ok: false, issue: 'TIMEOUT', unanswered: true })).toBe(true);
+    expect(fixUnanswered({ ok: true, latitude: 1, longitude: 1, accuracy: 5 })).toBe(false);
   });
 
   it('treats a position that is not a number as no fix', async () => {
@@ -130,6 +140,16 @@ describe('asking staff to turn GPS on', () => {
     expect(h.title).toBe('Please allow location for this site');
     expect(h.steps.join(' ')).toMatch(/Permissions → Location → Allow/);
     expect(gpsHelp('DENIED', 'ios').steps.join(' ')).toMatch(/While Using the App/);
+  });
+
+  it('asks to answer the browser\'s question when it was never answered', () => {
+    const h = gpsHelp('TIMEOUT', 'android', true);
+    expect(h.title).toBe('Please allow your location');
+    expect(h.intro).toMatch(/tap Allow/);
+  });
+
+  it('after a reload on an iPhone, says to tap Check in again (the prompt is gone)', () => {
+    expect(gpsHelp('DENIED', 'ios').steps.at(-1)).toMatch(/tap Check in \(or Check out\) again/);
   });
 
   it('sends a browser without location to Chrome or Safari, with no steps', () => {

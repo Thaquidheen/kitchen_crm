@@ -16,7 +16,15 @@ export type PhoneIssue = Extract<LocationIssue, 'DENIED' | 'UNAVAILABLE' | 'TIME
 
 export type PhoneFix =
   | { ok: true; latitude: number; longitude: number; accuracy: number | undefined }
-  | { ok: false; issue: PhoneIssue };
+  | {
+      ok: false;
+      issue: PhoneIssue;
+      /** The browser's "allow location?" question was left unanswered until the hard limit. */
+      unanswered?: boolean;
+    };
+
+/** True when the browser's location question was never answered (see HARD_LIMIT_MS). */
+export const fixUnanswered = (fix: PhoneFix): boolean => 'unanswered' in fix && fix.unanswered === true;
 
 /**
  * Why the phone gave no position, or null when it gave one. (The project compiles without
@@ -46,7 +54,7 @@ const once = (geo: Geo, options: PositionOptions, hardLimitMs: number): Promise<
       clearTimeout(timer);
       resolve(fix);
     };
-    const timer = setTimeout(() => finish({ ok: false, issue: 'TIMEOUT' }), hardLimitMs);
+    const timer = setTimeout(() => finish({ ok: false, issue: 'TIMEOUT', unanswered: true }), hardLimitMs);
     try {
       geo.getCurrentPosition(
         (pos) => {
@@ -66,9 +74,10 @@ const once = (geo: Geo, options: PositionOptions, hardLimitMs: number): Promise<
   });
 
 /**
- * Where the phone is. First the GPS (precise, up to 12 seconds); when that is slow or has no fix,
- * the network's rougher position (up to 8 more). A refusal is final: asking again only asks the
- * same blocked setting.
+ * Where the phone is. First the GPS (precise, up to 10 seconds); when that is slow or has no fix,
+ * the network's rougher position (up to 6 more). A refusal is final: asking again only asks the
+ * same blocked setting. So is a question left unanswered: a second try would only wait behind the
+ * same question, doubling the wait.
  */
 export const getPhoneLocation = async (
   geo: Geo | undefined = typeof navigator !== 'undefined' ? navigator.geolocation : undefined,
@@ -77,10 +86,10 @@ export const getPhoneLocation = async (
 ): Promise<PhoneFix> => {
   // Browsers only give a location to an https page.
   if (!geo || !secure) {return { ok: false, issue: 'UNSUPPORTED' };}
-  const precise = await once(geo, { enableHighAccuracy: true, timeout: 12000, maximumAge: 30000 }, hardLimitMs);
+  const precise = await once(geo, { enableHighAccuracy: true, timeout: 10000, maximumAge: 30000 }, hardLimitMs);
   const issue = fixIssue(precise);
-  if (issue === null || issue === 'DENIED' || issue === 'UNSUPPORTED') {return precise;}
-  const rough = await once(geo, { enableHighAccuracy: false, timeout: 8000, maximumAge: 120000 }, hardLimitMs);
+  if (issue === null || issue === 'DENIED' || issue === 'UNSUPPORTED' || fixUnanswered(precise)) {return precise;}
+  const rough = await once(geo, { enableHighAccuracy: false, timeout: 6000, maximumAge: 120000 }, hardLimitMs);
   return rough.ok ? rough : precise;
 };
 
@@ -101,7 +110,15 @@ export interface GpsHelp {
 }
 
 /** What to tell the person, for what went wrong on their kind of phone. */
-export const gpsHelp = (issue: PhoneIssue, kind: PhoneKind): GpsHelp => {
+export const gpsHelp = (issue: PhoneIssue, kind: PhoneKind, unanswered = false): GpsHelp => {
+  if (unanswered) {
+    return {
+      title: 'Please allow your location',
+      intro:
+        'Your browser is asking whether the CRM may use your location (a box on the screen, or an icon in the address bar). Please tap Allow, then Try again.',
+      steps: [],
+    };
+  }
   if (issue === 'UNSUPPORTED') {
     return {
       title: 'This browser cannot share your location',
@@ -119,7 +136,7 @@ export const gpsHelp = (issue: PhoneIssue, kind: PhoneKind): GpsHelp => {
       ios: [
         'Open Settings → Privacy & Security → Location Services and turn it on.',
         'In the same list tap Safari Websites (or your browser) and choose "While Using the App".',
-        'Come back, reload this page and tap Try again.',
+        'Come back, reload this page and tap Check in (or Check out) again.',
       ],
       other: [
         'Click the icon at the left of the address bar, then Site settings → Location → Allow.',

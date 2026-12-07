@@ -22,7 +22,7 @@ import { TextArea } from '@/components/ui/TextArea';
 import { ROUTES } from '@/routes/routes.config';
 import { errorText, useCheckInMutation, useCheckOutMutation, useGetMyTodayQuery } from '../attendanceAPI';
 import { checkButtonState, fmtClock, fmtHours, stColours } from '../attendanceRules';
-import { fixIssue, getPhoneLocation, placeToast, type PhoneIssue } from '../location';
+import { fixIssue, fixUnanswered, getPhoneLocation, placeToast, type PhoneIssue } from '../location';
 import type { CheckBody } from '../types';
 import { LocationPrompt } from './LocationPrompt';
 
@@ -44,7 +44,7 @@ export const CheckInButton: React.FC = () => {
   /** Asking the phone where it is, for a check-in or a check-out. */
   const [locating, setLocating] = useState<'in' | 'out' | null>(null);
   /** The phone gave no location: the "turn on GPS" question is open. */
-  const [prompt, setPrompt] = useState<{ action: 'in' | 'out'; issue: PhoneIssue } | null>(null);
+  const [prompt, setPrompt] = useState<{ action: 'in' | 'out'; issue: PhoneIssue; unanswered: boolean } | null>(null);
 
   // Hidden only while there is no answer at all: a background refetch that fails keeps the last
   // answer (and the button) on screen rather than making it vanish on a flaky connection.
@@ -84,7 +84,7 @@ export const CheckInButton: React.FC = () => {
       await send(action, { latitude: fix.latitude, longitude: fix.longitude, accuracy: fix.accuracy });
       return;
     }
-    setPrompt({ action, issue: issue ?? 'UNAVAILABLE' });
+    setPrompt({ action, issue: issue ?? 'UNAVAILABLE', unanswered: fixUnanswered(fix) });
   };
 
   const doCheckIn = () => locateThen('in');
@@ -189,6 +189,7 @@ export const CheckInButton: React.FC = () => {
       {prompt && (
         <LocationPrompt
           issue={prompt.issue}
+          unanswered={prompt.unanswered}
           action={prompt.action}
           retrying={locating !== null}
           sending={prompt.action === 'in' ? checkingIn : checkingOut}
