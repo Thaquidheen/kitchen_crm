@@ -4,7 +4,7 @@
  * (check-ins further away show as outside the office). Every day is worked out from these when it
  * is read, so a change here also changes how past days read.
  */
-import { useState } from 'react';
+import React, { useState } from 'react';
 import toast from 'react-hot-toast';
 import { Crosshair, MapPin, Plus, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
@@ -303,15 +303,16 @@ function OfficeLocation({ saved }: { saved: AttendanceSettings }) {
   const [removeOpen, setRemoveOpen] = useState(false);
   const [removing, setRemoving] = useState(false);
 
-  /** A pair pasted into the latitude box (as Google Maps copies it) fills both boxes. */
-  const typeLatitude = (text: string) => {
-    const pair = parseLatLngPair(text);
-    if (pair) {
-      setLatText(String(pair.latitude));
-      setLngText(String(pair.longitude));
-    } else {
-      setLatText(text);
-    }
+  /**
+   * A pair pasted into either box (as Google Maps copies it) fills both. Only on paste: splitting
+   * while someone types "9.93, 7" would move the rest of their typing into the wrong box.
+   */
+  const pastePair = (e: React.ClipboardEvent<HTMLInputElement>) => {
+    const pair = parseLatLngPair(e.clipboardData.getData('text'));
+    if (!pair) {return;}
+    e.preventDefault();
+    setLatText(String(pair.latitude));
+    setLngText(String(pair.longitude));
   };
 
   const useHere = async () => {
@@ -409,7 +410,8 @@ function OfficeLocation({ saved }: { saved: AttendanceSettings }) {
               className={FIELD}
               inputMode="decimal"
               value={latText}
-              onChange={(e) => typeLatitude(e.target.value)}
+              onChange={(e) => setLatText(e.target.value)}
+              onPaste={pastePair}
               placeholder="e.g. 9.931200"
             />
           </label>
@@ -420,6 +422,7 @@ function OfficeLocation({ saved }: { saved: AttendanceSettings }) {
               inputMode="decimal"
               value={lngText}
               onChange={(e) => setLngText(e.target.value)}
+              onPaste={pastePair}
               placeholder="e.g. 76.267300"
             />
           </label>
@@ -438,7 +441,7 @@ function OfficeLocation({ saved }: { saved: AttendanceSettings }) {
           </label>
         </div>
         <div className="text-[12px] text-text-500">
-          Tip: in Google Maps, press and hold on the office, copy the numbers shown and paste them into Latitude.
+          Tip: in Google Maps, press and hold on the office, copy the numbers shown and paste them here: both boxes fill.
           GPS inside a building can be 20–50 m off, so keep the radius at {DEFAULT_RADIUS_M} m or more.
         </div>
         <div className="flex justify-end gap-2">
