@@ -7,7 +7,16 @@ import axios from 'axios';
 import type { DocumentDetails, ApprovalRequest, ApprovalResponse } from '../types/signature.types';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8080/api/v1';
-const PUBLIC_API_BASE_URL = import.meta.env.VITE_PUBLIC_API_BASE_URL || 'http://localhost:8080';
+// The customer signing page's public endpoints (/api/public/...) live on the same host as the
+// rest of the API, so by default take that host from the API's address (as utils/fileUrl does).
+// This used to fall back to http://localhost:8080, which no production build overrode: customers
+// opening a signing link got a page that could not load the document.
+export const publicApiBaseUrl = (explicit?: string, apiBaseUrl?: string): string =>
+  explicit || String(apiBaseUrl || 'http://localhost:8080/api/v1').replace(/\/api\/v1\/?$/, '');
+const PUBLIC_API_BASE_URL = publicApiBaseUrl(
+  import.meta.env.VITE_PUBLIC_API_BASE_URL,
+  import.meta.env.VITE_API_BASE_URL,
+);
 
 // Create axios instance with authentication
 const apiClient = axios.create({

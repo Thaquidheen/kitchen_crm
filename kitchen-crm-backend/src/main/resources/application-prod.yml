@@ -23,6 +23,18 @@ springdoc:
   swagger-ui:
     enabled: false
 
+# nginx ends HTTPS and passes requests on over plain HTTP, saying in X-Forwarded-Proto/-For how
+# they arrived. Trust those headers from nginx only (Tomcat's default internal-proxy ranges, which
+# include the Docker network) so a request knows it came in as https://app.thehochkitchen.com.
+# Without this, a browser's same-site write (Origin: https://…) looks cross-origin to the CORS
+# check, which compares it with the http:// address the backend itself sees, and is refused.
+server:
+  forward-headers-strategy: native
+
+# (The app's own address is also set as its allowed origin, APP_CORS_ALLOWED_ORIGINS in
+# docker-compose.prod.yml: a second guard should the forwarded scheme ever be missing, and one an
+# older jar reads too.)
+
 # File upload directories (Docker volume mounted)
 app:
   upload-dir: /app/uploads/plan-images

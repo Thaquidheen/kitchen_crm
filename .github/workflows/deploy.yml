@@ -25,6 +25,43 @@ jobs:
             TS=$(date +%Y%m%d-%H%M%S)
             BK=/root/deploy-backups/$TS
             mkdir -p "$BK"
+            # The CRM's address. nginx/nginx.conf names it too.
+            DOMAIN=app.thehochkitchen.com
+            APP_URL="https://$DOMAIN"
+
+            # Docker's forward rules for the app's network have twice gone missing after nginx was
+            # restarted (something on the server rewrites Docker's chains). The site then still
+            # answers on the server itself, so a smoke test from here passes, but visitors from
+            # outside get nothing. Put back exactly the three rules Docker would add for this network,
+            # only if missing. Kept as a script on the server too, so the roll-back commands printed
+            # below can run it after their own nginx restart. Best effort: nothing here may stop the
+            # deploy (or skip the smoke test and the roll-back hint below).
+            FWD=/root/kitchen-crm-forward-rules.sh
+            cat > "$FWD" <<'FWDRULES'
+            #!/bin/sh
+            # Puts back Docker's forward rules for the CRM's network if missing. Written by the deploy.
+            BR="br-$(docker network inspect -f '{{.Id}}' kitchen-crm-backend_kitchen-crm-network | cut -c1-12)"
+            iptables -C DOCKER-CT -o "$BR" -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT 2>/dev/null \
+              || iptables -I DOCKER-CT 1 -o "$BR" -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT
+            iptables -C DOCKER-BRIDGE -o "$BR" -j DOCKER 2>/dev/null || iptables -I DOCKER-BRIDGE 1 -o "$BR" -j DOCKER
+            iptables -C DOCKER-FORWARD -i "$BR" -j ACCEPT 2>/dev/null || iptables -A DOCKER-FORWARD -i "$BR" -j ACCEPT
+            iptables -C FORWARD -j DOCKER-FORWARD 2>/dev/null || echo "WARN: FORWARD no longer passes through DOCKER-FORWARD"
+            echo "Forward rules for $BR: $(iptables -S | grep -c -- "$BR" || true) (3 or more expected)"
+            FWDRULES
+            chmod 700 "$FWD"
+            restore_forward_rules() {
+              sh "$FWD" || echo "WARN: could not restore the Docker forward rules; check the site from outside"
+            }
+            # Roll back the backend only. Once the backend has sent HSTS over HTTPS, browsers will not
+            # open the app's name over plain HTTP for a year, so nginx and its certificate stay as they
+            # are (a plain-HTTP fallback is only possible on the bare IP; the values the screens were
+            # built with before HTTPS are in /root/deploy-backups/pre-https).
+            ROLLBACK="Roll back the backend: docker tag kitchen-crm-backend-backend:before-$TS kitchen-crm-backend-backend:latest && $COMPOSE up -d --no-deps backend && docker restart kitchen_crm_nginx && sh $FWD"
+            # .env lines are replaced by dropping and re-adding them (no sed: a value may hold any character).
+            set_env() {
+              ( umask 077; { grep -v "^$1=" .env || true; printf '%s=%s\n' "$1" "$2"; } > .env.new ) \
+                && cat .env.new > .env && rm -f .env.new
+            }
 
             echo "== Backing up database to $BK/db.sql.gz"
             # mysqldump runs in a throwaway container of the same MySQL image on the app's network, not
@@ -49,6 +86,45 @@ jobs:
             docker tag kitchen-crm-backend-backend:latest "kitchen-crm-backend-backend:before-$TS" || true
             docker tag kitchen-crm-backend-frontend:latest "kitchen-crm-backend-frontend:before-$TS" || true
 
+            echo "== HTTPS certificate for $DOMAIN"
+            # Let's Encrypt, through its own certbot image, on the host's network (the server's Docker
+            # bridge has lost outbound access before). Renewals answer Let's Encrypt's check through
+            # nginx from /var/www/certbot; the cron job is written further down.
+            CERTBOT="docker run --rm --network host -v /etc/letsencrypt:/etc/letsencrypt -v /var/lib/letsencrypt:/var/lib/letsencrypt -v /var/www/certbot:/var/www/certbot certbot/certbot"
+            mkdir -p /etc/letsencrypt /var/lib/letsencrypt /var/www/certbot
+            if [ ! -s "/etc/letsencrypt/live/$DOMAIN/fullchain.pem" ]; then
+              # First time only. This runs before the code is updated, so the nginx still running is
+              # the old one and its config on disk is the old one too: nothing here depends on the
+              # new nginx.conf, and on failure the site is left exactly as it was.
+              getent ahostsv4 "$DOMAIN" | awk '{print $1}' | grep -qx 157.173.114.116 \
+                || { echo "$DOMAIN does not point to this server yet: nothing was changed"; exit 1; }
+              # The old nginx cannot answer Let's Encrypt's check, so it gives up port 80 for the few
+              # seconds certbot needs to answer it itself. The image is fetched first, so the site is
+              # only down for the check itself; certbot gets at most 3 minutes; and a watchdog started
+              # apart from this SSH session brings nginx back after 5 minutes even if the session
+              # dies in between (starting a container that is already running does nothing).
+              docker pull -q certbot/certbot > /dev/null
+              (setsid nohup sh -c "sleep 300; docker start kitchen_crm_nginx; sh $FWD" > "$BK/nginx-watchdog.log" 2>&1 < /dev/null &)
+              docker stop kitchen_crm_nginx
+              rc=0
+              timeout -k 10 180 $CERTBOT certonly --standalone --preferred-challenges http -d "$DOMAIN" \
+                --non-interactive --agree-tos --register-unsafely-without-email || rc=$?
+              # One cut short by the timeout would still hold port 80.
+              docker ps -q --filter ancestor=certbot/certbot | xargs -r docker rm -f > /dev/null || true
+              docker start kitchen_crm_nginx || { sleep 5; docker start kitchen_crm_nginx; } \
+                || { echo "nginx did not start again (the watchdog retries within 5 minutes): run 'docker start kitchen_crm_nginx && sh $FWD' on the server"; exit 1; }
+              restore_forward_rules
+              if [ "$rc" != 0 ] || [ ! -s "/etc/letsencrypt/live/$DOMAIN/fullchain.pem" ]; then
+                echo "Could not get the certificate (certbot exit $rc): the site is back as it was, nothing else was changed"
+                exit 1
+              fi
+              echo "Certificate issued"
+            fi
+            openssl x509 -noout -enddate -in "/etc/letsencrypt/live/$DOMAIN/fullchain.pem"
+            # Renewal starts 30 days before expiry; under 21 days left means it has been failing.
+            openssl x509 -noout -checkend $((21*86400)) -in "/etc/letsencrypt/live/$DOMAIN/fullchain.pem" > /dev/null \
+              || echo "WARN: the certificate expires within 21 days, so renewals are failing: see /var/log/kitchen-crm-certbot.log"
+
             echo "== Updating code"
             git fetch origin main
             # Files uploaded by hand (not committed on the server) that main now contains would make
@@ -67,12 +143,72 @@ jobs:
               git stash push -m "deploy $TS: local edits on server"
               echo "Stashed local edits (also saved to $BK/local-changes.patch)"
             fi
+            PREV=$(cat "$BK/previous-commit.txt")
             git pull --no-edit origin main
             echo "Now at: $(git log --oneline -1)"
 
-            echo "== Building and restarting"
-            $COMPOSE up -d --no-deps --build backend
-            $COMPOSE up -d --no-deps --build frontend
+            # The running nginx container reads nginx/nginx.conf from disk whenever it is (re)started,
+            # with the mounts it was created with. Until it is recreated below, a new config on disk
+            # can need what that container lacks (the certificate mounts, for the switch to HTTPS),
+            # and its next restart (a reboot, or `docker restart`) would take the site down. So if this
+            # run stops before nginx is recreated, put back the config, the compose file and .env's
+            # addresses that the running containers match. (The left-over edits are stashed by the
+            # next deploy, as any hand edit is.)
+            # Once the new backend or screens are running, nginx must follow them instead (it already
+            # passed nginx -t with the new mounts): the old nginx would point at containers that are gone.
+            APPS_SWITCHED=0
+            NGINX_SWITCHED=0
+            on_exit() {
+              rc=$?
+              [ "$rc" = 0 ] && return 0
+              if [ "$APPS_SWITCHED" = 0 ]; then
+                git checkout "$PREV" -- nginx/nginx.conf docker-compose.prod.yml || true
+                if [ -s "$BK/env-urls.before" ]; then
+                  while IFS='=' read -r k v; do set_env "$k" "$v" || true; done < "$BK/env-urls.before"
+                fi
+                echo "Stopped before anything was restarted: nginx's config, the compose file and .env's addresses were put back to match the running site"
+              elif [ "$NGINX_SWITCHED" = 0 ]; then
+                echo "Stopped after the backend/screens were replaced: switching nginx to them anyway"
+                $COMPOSE up -d --no-deps nginx || true
+                docker restart kitchen_crm_nginx || true
+              fi
+              restore_forward_rules
+              echo "$ROLLBACK"
+              echo "Database backup: $BK/db.sql.gz"
+            }
+            trap on_exit EXIT
+
+            echo "== Checking the new nginx config"
+            # Before anything is rebuilt: a config nginx refuses would otherwise only show when nginx
+            # is restarted at the end, taking the site down with it.
+            docker run --rm --network kitchen-crm-backend_kitchen-crm-network \
+              -v "$PWD/nginx/nginx.conf":/etc/nginx/nginx.conf:ro \
+              -v /etc/letsencrypt:/etc/letsencrypt:ro -v /var/www/certbot:/var/www/certbot:ro \
+              --entrypoint nginx nginx:alpine -t \
+              || { echo "nginx refuses the new config: nothing was rebuilt, the running site is unchanged"; exit 1; }
+
+            echo "== App address: $APP_URL"
+            # The screens are built with the API's address in them, and the backend puts the app's
+            # address in emails and signing links: both come from .env (on the server only, never in
+            # git). The previous values are kept in the backup, and the plain-HTTP ones once more,
+            # for good, the first time they are replaced.
+            grep -E '^(FRONTEND_URL|VITE_API_BASE_URL)=' .env > "$BK/env-urls.before" || true
+            if [ ! -e /root/deploy-backups/pre-https/env-urls ] && ! grep -q '^FRONTEND_URL=https://' .env; then
+              mkdir -p /root/deploy-backups/pre-https
+              cp "$BK/env-urls.before" /root/deploy-backups/pre-https/env-urls
+              echo "$PREV" > /root/deploy-backups/pre-https/commit.txt
+            fi
+            set_env FRONTEND_URL "$APP_URL"
+            set_env VITE_API_BASE_URL "$APP_URL/api/v1"
+            grep -E '^(FRONTEND_URL|VITE_API_BASE_URL)=' .env
+
+            echo "== Building"
+            # Both images first: a failed build then changes no running container.
+            $COMPOSE build backend frontend
+            echo "== Restarting"
+            APPS_SWITCHED=1
+            $COMPOSE up -d --no-deps backend
+            $COMPOSE up -d --no-deps frontend
 
             echo "== Waiting for the backend to start (up to 10 minutes)"
             # Look at the logs of the backend container's current run, whether or not this deploy
@@ -92,35 +228,36 @@ jobs:
             # ones (502 Bad Gateway) even though the new containers are running fine.
             echo "== Restarting nginx"
             $COMPOSE up -d --no-deps nginx
+            NGINX_SWITCHED=1
             docker restart kitchen_crm_nginx
+            restore_forward_rules
 
-            # Docker's forward rules for the app's network have twice gone missing after this restart
-            # (something on the server rewrites Docker's chains). The site then still answers on the
-            # server itself, so the smoke test below passes, but visitors from outside get nothing.
-            # Put back exactly the three rules Docker would add for this network, only if missing.
-            # Best effort: nothing here may stop the deploy (or skip the smoke test and the roll-back
-            # hint below); inside this block a failing command is reported, not fatal.
-            {
-              BR="br-$(docker network inspect -f '{{.Id}}' kitchen-crm-backend_kitchen-crm-network | cut -c1-12)"
-              iptables -C DOCKER-CT -o "$BR" -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT 2>/dev/null \
-                || iptables -I DOCKER-CT 1 -o "$BR" -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT
-              iptables -C DOCKER-BRIDGE -o "$BR" -j DOCKER 2>/dev/null || iptables -I DOCKER-BRIDGE 1 -o "$BR" -j DOCKER
-              iptables -C DOCKER-FORWARD -i "$BR" -j ACCEPT 2>/dev/null || iptables -A DOCKER-FORWARD -i "$BR" -j ACCEPT
-              iptables -C FORWARD -j DOCKER-FORWARD 2>/dev/null || echo "WARN: FORWARD no longer passes through DOCKER-FORWARD"
-              echo "Forward rules for $BR: $(iptables -S | grep -c -- "$BR" || true) (3 or more expected)"
-            } || echo "WARN: could not restore the Docker forward rules; check the site from outside"
+            echo "== Certificate renewal"
+            # Twice a day, as Let's Encrypt asks; certbot only renews within 30 days of expiry (the
+            # certificate lasts 90). --webroot makes renewals answer the check through the running
+            # nginx instead of stopping it. nginx then re-reads the certificate by a signal (a
+            # graceful reload: no restart, so Docker's forward rules are left alone). Rewritten on
+            # every deploy, so edit it here, not on the server.
+            cat > /etc/cron.d/kitchen-crm-certbot <<CRON
+            # Renews the HTTPS certificate for $DOMAIN. Written by the deploy (.github/workflows/deploy.yml).
+            SHELL=/bin/sh
+            PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+            17 3,15 * * * root $CERTBOT renew --quiet --webroot -w /var/www/certbot >> /var/log/kitchen-crm-certbot.log 2>&1 && docker kill -s HUP kitchen_crm_nginx > /dev/null
+            CRON
+            chmod 644 /etc/cron.d/kitchen-crm-certbot
+            cat /etc/cron.d/kitchen-crm-certbot
 
             if [ "$ok" = 1 ]; then
               docker logs kitchen_crm_backend --since "$SINCE" 2>&1 | grep -iE "Migrating schema|Successfully applied|Schema .* is up to date|Started .* in " || true
               sleep 3
               echo "== Smoke test through nginx"
-              curl -s -o /dev/null -w "Home page: HTTP %{http_code}\n" http://localhost/ || true
-              curl -s -o /dev/null -w "API: HTTP %{http_code}\n" http://localhost/api/v1/laser-meter/adapters/active || true
+              curl -s -o /dev/null --resolve "$DOMAIN:443:127.0.0.1" -w "Home page: HTTP %{http_code}\n" "$APP_URL/" || true
+              curl -s -o /dev/null --resolve "$DOMAIN:443:127.0.0.1" -w "API: HTTP %{http_code}\n" "$APP_URL/api/v1/laser-meter/adapters/active" || true
+              curl -s -o /dev/null -w "Plain HTTP: %{http_code} to %{redirect_url}\n" http://localhost/ || true
               echo "Deployment complete! Backup: $BK"
+              echo "$ROLLBACK"
               exit 0
             fi
             echo "Backend did not start within 10 minutes. Last log lines:"
             docker logs kitchen_crm_backend --tail 80 2>&1 || true
-            echo "Roll back: docker tag kitchen-crm-backend-backend:before-$TS kitchen-crm-backend-backend:latest && $COMPOSE up -d --no-deps backend && docker restart kitchen_crm_nginx"
-            echo "Database backup: $BK/db.sql.gz"
             exit 1
