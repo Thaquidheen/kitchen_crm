@@ -1,11 +1,12 @@
 /**
  * "Settings" (administrator only): the day attendance started, office hours, when a check-in counts
- * as late, how short a day is a half day, the weekly off, and the holidays. Every day is worked out
- * from these when it is read, so a change here also changes how past days read.
+ * as late, how short a day is a half day, the weekly off, the holidays, and where the office is
+ * (check-ins further away show as outside the office). Every day is worked out from these when it
+ * is read, so a change here also changes how past days read.
  */
 import { useState } from 'react';
 import toast from 'react-hot-toast';
-import { Plus, Trash2 } from 'lucide-react';
+import { Crosshair, MapPin, Plus, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { ConfirmDialog } from '@/components/shared/ConfirmDialog';
 import {
@@ -14,6 +15,7 @@ import {
   useDeleteHolidayMutation,
   useGetAttendanceSettingsQuery,
   useSaveAttendanceRulesMutation,
+  useSaveOfficeLocationMutation,
 } from '@/features/attendance/attendanceAPI';
 import {
   DAYS_OF_WEEK,
@@ -26,6 +28,19 @@ import {
 } from '@/features/attendance/attendanceRules';
 import type { AttendanceRules, AttendanceSettings, DayOfWeekName, Holiday } from '@/features/attendance/types';
 import { FIELD, Panel } from '@/features/attendance/components/MonthSwitcher';
+import {
+  DEFAULT_RADIUS_M,
+  fixIssue,
+  fmtDistance,
+  getPhoneLocation,
+  gpsHelp,
+  mapsUrl,
+  MAX_RADIUS_M,
+  MIN_RADIUS_M,
+  officeLocationProblem,
+  parseLatLngPair,
+  phoneKind,
+} from '@/features/attendance/location';
 
 const LABEL = 'flex flex-col gap-1 text-[12px] text-text-700';
 
@@ -47,6 +62,10 @@ export function AttendanceSettingsTab() {
         saved={data}
       />
       <Holidays holidays={data.holidays ?? []} />
+      <OfficeLocation
+        key={`${data.officeLatitude ?? ''}|${data.officeLongitude ?? ''}|${data.officeRadiusMeters ?? ''}`}
+        saved={data}
+      />
     </div>
   );
 }
@@ -265,6 +284,182 @@ function Holidays({ holidays }: { holidays: Holiday[] }) {
         isLoading={deleting}
         title="Remove this holiday?"
         message={removeTarget ? `${removeTarget.name} on ${fmtDate(removeTarget.date)} will be a normal working day again.` : ''}
+        confirmText="Remove"
+      />
+    </Panel>
+  );
+}
+
+/** A fix rougher than this is not good enough to mark the office with. */
+const ROUGH_FIX_M = 100;
+
+function OfficeLocation({ saved }: { saved: AttendanceSettings }) {
+  const [save, { isLoading: saving }] = useSaveOfficeLocationMutation();
+  const isSet = typeof saved.officeLatitude === 'number' && typeof saved.officeLongitude === 'number';
+  const [latText, setLatText] = useState(isSet ? String(saved.officeLatitude) : '');
+  const [lngText, setLngText] = useState(isSet ? String(saved.officeLongitude) : '');
+  const [radiusText, setRadiusText] = useState(String(saved.officeRadiusMeters ?? DEFAULT_RADIUS_M));
+  const [locating, setLocating] = useState(false);
+  const [removeOpen, setRemoveOpen] = useState(false);
+  const [removing, setRemoving] = useState(false);
+
+  /** A pair pasted into the latitude box (as Google Maps copies it) fills both boxes. */
+  const typeLatitude = (text: string) => {
+    const pair = parseLatLngPair(text);
+    if (pair) {
+      setLatText(String(pair.latitude));
+      setLngText(String(pair.longitude));
+    } else {
+      setLatText(text);
+    }
+  };
+
+  const useHere = async () => {
+    setLocating(true);
+    const fix = await getPhoneLocation();
+    setLocating(false);
+    const issue = fixIssue(fix);
+    if (issue !== null || !('latitude' in fix)) {
+      const help = gpsHelp(issue ?? 'UNAVAILABLE', phoneKind(navigator.userAgent));
+      toast.error(`${help.title}. ${help.steps[0] ?? help.intro}`, { duration: 8000 });
+      return;
+    }
+    setLatText(fix.latitude.toFixed(6));
+    setLngText(fix.longitude.toFixed(6));
+    if (typeof fix.accuracy === 'number' && fix.accuracy > ROUGH_FIX_M) {
+      toast(`This position may be ${fmtDistance(fix.accuracy)} off. Better from a phone with GPS on, inside the office, or paste the point from Google Maps.`, {
+        duration: 8000,
+      });
+    } else {
+      toast.success('Filled in with where you are now. Save to keep it.');
+    }
+  };
+
+  const submit = async () => {
+    const problem = officeLocationProblem(latText, lngText, radiusText);
+    if (problem) {
+      toast.error(problem);
+      return;
+    }
+    try {
+      await save({
+        latitude: Number(latText.trim()),
+        longitude: Number(lngText.trim()),
+        radiusMeters: Number(radiusText.trim()),
+      }).unwrap();
+      toast.success('Office location saved');
+    } catch (e) {
+      toast.error(errorText(e, 'Could not save the office location'));
+    }
+  };
+
+  const remove = async () => {
+    setRemoving(true);
+    try {
+      await save({ latitude: null, longitude: null }).unwrap();
+      toast.success('Office location removed');
+      setRemoveOpen(false);
+    } catch (e) {
+      toast.error(errorText(e, 'Could not remove the office location'));
+    } finally {
+      setRemoving(false);
+    }
+  };
+
+  return (
+    <Panel title="Office location">
+      <div className="p-4 space-y-4">
+        <div className="text-[12.5px] text-text-700">
+          Staff phones send their location when they check in and out. A check-in within the radius shows as{' '}
+          <b>Office</b>; further away as <b>Outside office</b> with the distance. Nobody is stopped from checking in:
+          without GPS the day is marked <b>No location</b>.
+        </div>
+        {isSet ? (
+          <div className="flex items-center gap-2 text-[12.5px] text-text-700 flex-wrap">
+            <MapPin size={14} className="text-text-500" />
+            Set to
+            <a
+              className="text-primary-600 hover:underline tabular-nums"
+              href={mapsUrl(saved.officeLatitude as number, saved.officeLongitude as number)}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              {(saved.officeLatitude as number).toFixed(6)}, {(saved.officeLongitude as number).toFixed(6)}
+            </a>
+            within {fmtDistance(saved.officeRadiusMeters ?? DEFAULT_RADIUS_M)}
+          </div>
+        ) : (
+          <div className="text-[12.5px] text-text-500">
+            Not set yet: check-ins keep their location but are not marked office or outside.
+          </div>
+        )}
+        <Button
+          variant="secondary"
+          size="sm"
+          onClick={useHere}
+          isLoading={locating}
+          leftIcon={<Crosshair size={14} />}
+        >
+          Use my current location
+        </Button>
+        <div className="grid grid-cols-2 gap-3">
+          <label className={LABEL}>
+            Latitude
+            <input
+              className={FIELD}
+              inputMode="decimal"
+              value={latText}
+              onChange={(e) => typeLatitude(e.target.value)}
+              placeholder="e.g. 9.931200"
+            />
+          </label>
+          <label className={LABEL}>
+            Longitude
+            <input
+              className={FIELD}
+              inputMode="decimal"
+              value={lngText}
+              onChange={(e) => setLngText(e.target.value)}
+              placeholder="e.g. 76.267300"
+            />
+          </label>
+          <label className={LABEL}>
+            Radius (metres)
+            <input
+              type="number"
+              min={MIN_RADIUS_M}
+              max={MAX_RADIUS_M}
+              step={10}
+              inputMode="numeric"
+              className={FIELD}
+              value={radiusText}
+              onChange={(e) => setRadiusText(e.target.value)}
+            />
+          </label>
+        </div>
+        <div className="text-[12px] text-text-500">
+          Tip: in Google Maps, press and hold on the office, copy the numbers shown and paste them into Latitude.
+          GPS inside a building can be 20–50 m off, so keep the radius at {DEFAULT_RADIUS_M} m or more.
+        </div>
+        <div className="flex justify-end gap-2">
+          {isSet && (
+            <Button variant="ghost" onClick={() => setRemoveOpen(true)} disabled={saving}>
+              Remove
+            </Button>
+          )}
+          <Button onClick={submit} isLoading={saving && !removing}>
+            Save office location
+          </Button>
+        </div>
+      </div>
+
+      <ConfirmDialog
+        isOpen={removeOpen}
+        onClose={() => setRemoveOpen(false)}
+        onConfirm={remove}
+        isLoading={removing}
+        title="Remove the office location?"
+        message="Check-ins keep their location, but are no longer marked office or outside until a location is set again."
         confirmText="Remove"
       />
     </Panel>

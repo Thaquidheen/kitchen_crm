@@ -28,4 +28,8 @@ public class AttendanceTotalsDto {
     private int noCheckout;
     /** Hours of the days with a check-out, two decimals. */
     private BigDecimal hours = BigDecimal.ZERO;
+    /** Check-ins of the month done away from the office (an office location has to be set). */
+    private int outsideOffice;
+    /** Check-ins of the month done without a location. */
+    private int noLocation;
 }

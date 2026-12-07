@@ -25,6 +25,9 @@ public class MyTodayDto {
     private String checkOutAt;
     /** Hours so far while checked in; hours between check-in and check-out after. Two decimals. */
     private BigDecimal hoursWorked;
+    /** Where today's check-in and last check-out were done from (see LocationDto). */
+    private LocationDto checkInLocation;
+    private LocationDto checkOutLocation;
     private Boolean canCheckIn;
     /** True once checked in, also after a check-out: checking out again moves the time. */
     private Boolean canCheckOut;

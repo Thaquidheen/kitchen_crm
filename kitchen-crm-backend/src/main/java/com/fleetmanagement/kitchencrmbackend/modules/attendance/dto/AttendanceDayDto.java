@@ -26,6 +26,10 @@ public class AttendanceDayDto {
     private String checkOutAt;
     /** Hours between check-in and check-out, two decimals; null without a check-out. */
     private BigDecimal hours;
+    /** Where the check-in was done from; null when there is nothing to say (see LocationDto). */
+    private LocationDto checkInLocation;
+    /** Where the last check-out was done from. */
+    private LocationDto checkOutLocation;
     private String checkInNote;
     private String checkOutNote;
     /** The times were set by hand. */
