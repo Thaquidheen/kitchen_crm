@@ -2,14 +2,17 @@ package com.fleetmanagement.kitchencrmbackend.modules.attendance.export;
 
 import com.fleetmanagement.kitchencrmbackend.modules.attendance.dto.AttendanceDayDto;
 import com.fleetmanagement.kitchencrmbackend.modules.attendance.dto.AttendanceTotalsDto;
+import com.fleetmanagement.kitchencrmbackend.modules.attendance.dto.LocationDto;
 import com.fleetmanagement.kitchencrmbackend.modules.attendance.dto.RegisterDto;
 import com.fleetmanagement.kitchencrmbackend.modules.attendance.rules.DayStatus;
 import org.apache.poi.ss.usermodel.BorderStyle;
 import org.apache.poi.ss.usermodel.Cell;
 import org.apache.poi.ss.usermodel.CellStyle;
+import org.apache.poi.common.usermodel.HyperlinkType;
 import org.apache.poi.ss.usermodel.FillPatternType;
 import org.apache.poi.ss.usermodel.Font;
 import org.apache.poi.ss.usermodel.HorizontalAlignment;
+import org.apache.poi.ss.usermodel.Hyperlink;
 import org.apache.poi.ss.usermodel.IndexedColors;
 import org.apache.poi.ss.usermodel.Row;
 import org.apache.poi.ss.usermodel.Sheet;
@@ -30,14 +33,15 @@ import java.util.Map;
 /**
  * The monthly register as an Excel file, for salary. "Register" has one row per staff member, one
  * column per day with the day's short code, and the totals; "Times" has one row per person per day
- * so far, with the times, the hours and any correction. Built from the same RegisterDto the screen
+ * so far, with the times, the hours, where each check-in and check-out was done from and any
+ * correction. Built from the same RegisterDto the screen
  * shows, so the file and the page can never disagree.
  */
 public final class AttendanceRegisterExcel {
 
     private static final DateTimeFormatter DATE = DateTimeFormatter.ofPattern("dd-MM-yyyy");
     private static final String[] TOTALS = {"Present", "Half day", "Late", "No check-out", "Absent", "Leave",
-            "Half leave", "Holiday", "Weekly off", "Hours"};
+            "Half leave", "Holiday", "Weekly off", "Hours", "Outside office", "No location"};
     private static final String[][] LEGEND = {
             {"P", "Present"}, {"L", "Late"}, {"HD", "Half day"}, {"NC", "No check-out"}, {"IN", "Working now"},
             {"A", "Absent"}, {"LV", "Leave"}, {"½LV", "Half day leave"}, {"H", "Holiday"}, {"WO", "Weekly off"},
@@ -61,8 +65,14 @@ public final class AttendanceRegisterExcel {
             hours.setDataFormat(wb.createDataFormat().getFormat("0.00"));
             Map<DayStatus, CellStyle> codeStyles = codeStyles(wb);
 
+            CellStyle link = wb.createCellStyle();
+            Font blue = wb.createFont();
+            blue.setUnderline(Font.U_SINGLE);
+            blue.setColor(IndexedColors.BLUE.getIndex());
+            link.setFont(blue);
+
             register(wb.createSheet("Register"), register, head, hours, codeStyles);
-            times(wb.createSheet("Times"), register, head, hours);
+            times(wb.createSheet("Times"), register, head, hours, link);
 
             wb.setActiveSheet(0);
             wb.write(out);
@@ -122,6 +132,8 @@ public final class AttendanceRegisterExcel {
             Cell h = row.createCell(totalsAt + counts.length);
             h.setCellValue(t.getHours() == null ? 0 : t.getHours().doubleValue());
             h.setCellStyle(hours);
+            row.createCell(totalsAt + counts.length + 1).setCellValue(t.getOutsideOffice());
+            row.createCell(totalsAt + counts.length + 2).setCellValue(t.getNoLocation());
         }
 
         // The codes, under the table, so the printed sheet explains itself.
@@ -134,13 +146,15 @@ public final class AttendanceRegisterExcel {
         }
         sheet.createRow(r).createCell(0).setCellValue(
                 "Present counts every full day worked, late days and days without check-out included; "
-                        + "Late and No check-out say how many of the days worked were so.");
+                        + "Late and No check-out say how many of the days worked were so. "
+                        + "Outside office and No location count check-ins (see the Times sheet for where).");
         sheet.createFreezePane(2, 2);
     }
 
-    private static void times(Sheet sheet, RegisterDto register, CellStyle head, CellStyle hours) {
+    private static void times(Sheet sheet, RegisterDto register, CellStyle head, CellStyle hours, CellStyle link) {
         String[] columns = {"Staff", "Date", "Day", "Check in", "Check out", "Hours", "Status", "Late",
-                "Check-in note", "Check-out note", "Corrected by", "Corrected on", "Correction reason"};
+                "Check-in note", "Check-out note", "Corrected by", "Corrected on", "Correction reason",
+                "Check-in place", "Check-in map", "Check-out place", "Check-out map"};
         Row top = sheet.createRow(0);
         for (int c = 0; c < columns.length; c++) {
             text(top, c, columns[c], head);
@@ -174,9 +188,60 @@ public final class AttendanceRegisterExcel {
                 row.createCell(11).setCellValue(day.getCorrectedAt() == null ? ""
                         : day.getCorrectedAt().format(DateTimeFormatter.ofPattern("dd-MM-yyyy HH:mm")));
                 row.createCell(12).setCellValue(orEmpty(day.getCorrectionReason()));
+                place(row, 13, day.getCheckInLocation(), link);
+                place(row, 15, day.getCheckOutLocation(), link);
             }
         }
         sheet.createFreezePane(1, 1);
+    }
+
+    /** Where a check-in or check-out was done from, in words, and a link to it on a map. */
+    private static void place(Row row, int column, LocationDto location, CellStyle link) {
+        if (location == null) {
+            return;
+        }
+        row.createCell(column).setCellValue(placeText(location));
+        if (location.getLatitude() == null || location.getLongitude() == null) {
+            return;
+        }
+        String at = String.format(Locale.ROOT, "%.6f,%.6f", location.getLatitude(), location.getLongitude());
+        Cell cell = row.createCell(column + 1);
+        cell.setCellValue(location.getAccuracyMeters() == null ? at : at + " (±" + location.getAccuracyMeters() + " m)");
+        Hyperlink hyperlink = row.getSheet().getWorkbook().getCreationHelper().createHyperlink(HyperlinkType.URL);
+        hyperlink.setAddress("https://www.google.com/maps?q=" + at);
+        cell.setHyperlink(hyperlink);
+        cell.setCellStyle(link);
+    }
+
+    static String placeText(LocationDto location) {
+        String place = location.getPlace() == null ? "" : location.getPlace();
+        return switch (place) {
+            case "OFFICE" -> "Office";
+            case "OUTSIDE" -> "Outside office" + (location.getDistanceMeters() == null ? ""
+                    : " (" + distanceText(location.getDistanceMeters()) + " away)");
+            case "NO_OFFICE" -> "Location kept (no office location set)";
+            case "NONE" -> "No location: " + issueText(location.getIssue());
+            default -> "";
+        };
+    }
+
+    static String distanceText(int metres) {
+        return metres < 1000 ? metres + " m" : String.format(Locale.ROOT, "%.1f km", metres / 1000d);
+    }
+
+    private static String issueText(String issue) {
+        if (issue == null) {
+            return "not given";
+        }
+        return switch (issue) {
+            case "DENIED" -> "location blocked on the phone";
+            case "UNAVAILABLE" -> "GPS off or no signal";
+            case "TIMEOUT" -> "the phone took too long";
+            case "UNSUPPORTED" -> "the browser has no location";
+            case "NOT_SENT" -> "an older screen, not asked";
+            case "INVALID" -> "the phone sent a wrong position";
+            default -> issue;
+        };
     }
 
     /** The status in words, with the holiday's name when there is one. */

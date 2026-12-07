@@ -5,6 +5,7 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
 
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 
@@ -41,6 +42,32 @@ public class AttendanceRecord {
 
     @Column(name = "check_out_note")
     private String checkOutNote;
+
+    // Where the phone was (V168). Either a location or the reason there is none; both empty on
+    // rows from before locations were kept, and on days set by hand.
+    @Column(name = "check_in_lat", precision = 9, scale = 6)
+    private BigDecimal checkInLat;
+
+    @Column(name = "check_in_lng", precision = 9, scale = 6)
+    private BigDecimal checkInLng;
+
+    @Column(name = "check_in_accuracy_m")
+    private Integer checkInAccuracyM;
+
+    @Column(name = "check_in_location_issue")
+    private String checkInLocationIssue;
+
+    @Column(name = "check_out_lat", precision = 9, scale = 6)
+    private BigDecimal checkOutLat;
+
+    @Column(name = "check_out_lng", precision = 9, scale = 6)
+    private BigDecimal checkOutLng;
+
+    @Column(name = "check_out_accuracy_m")
+    private Integer checkOutAccuracyM;
+
+    @Column(name = "check_out_location_issue")
+    private String checkOutLocationIssue;
 
     @Column(name = "corrected_by_user_id")
     private Long correctedByUserId;

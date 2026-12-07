@@ -23,4 +23,7 @@ public class TodayBoardRowDto {
     /** Hours so far while IN; hours worked after check-out. Two decimals. */
     private BigDecimal hours;
     private LeaveSummaryDto leave;
+    /** Where the check-in was done from; null when there is nothing to say (see LocationDto). */
+    private LocationDto checkInLocation;
+    private LocationDto checkOutLocation;
 }

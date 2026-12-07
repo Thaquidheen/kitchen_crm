@@ -1,8 +1,8 @@
 /**
  * Attendance API - RTK Query endpoints under /api/v1/attendance.
  *
- * Every time is stamped by the server clock: a check-in or check-out sends at most a note, never
- * a time from the browser.
+ * Every time is stamped by the server clock: a check-in or check-out sends a note and where the
+ * phone was (or why it could not say), never a time from the browser.
  */
 import { baseApi } from '@/app/baseApi';
 import type { ApiResponse } from '@/types/api.types';
@@ -12,9 +12,11 @@ import type {
   AttendanceRegister,
   AttendanceRules,
   AttendanceSettings,
+  CheckBody,
   LeaveRequest,
   MyMonth,
   MyToday,
+  OfficeLocationBody,
   TodayRow,
   CorrectRecordBody,
 } from './types';
@@ -42,12 +44,12 @@ export const attendanceAPI = api.injectEndpoints({
       transformResponse: unwrap<MyToday>('Failed to load your attendance'),
       providesTags: [ME],
     }),
-    checkIn: builder.mutation<MyToday, { note?: string } | void>({
+    checkIn: builder.mutation<MyToday, CheckBody | void>({
       query: (body) => ({ url: '/attendance/check-in', method: 'POST', body: body ?? {} }),
       transformResponse: unwrap<MyToday>('Could not check in'),
       invalidatesTags: [ME, BOARD],
     }),
-    checkOut: builder.mutation<MyToday, { note?: string } | void>({
+    checkOut: builder.mutation<MyToday, CheckBody | void>({
       query: (body) => ({ url: '/attendance/check-out', method: 'POST', body: body ?? {} }),
       transformResponse: unwrap<MyToday>('Could not check out'),
       invalidatesTags: [ME, BOARD],
@@ -133,6 +135,12 @@ export const attendanceAPI = api.injectEndpoints({
       // Office hours and weekly offs change how every day reads.
       invalidatesTags: [SETTINGS, ME, BOARD],
     }),
+    saveOfficeLocation: builder.mutation<AttendanceSettings, OfficeLocationBody>({
+      query: (body) => ({ url: '/attendance/settings/office-location', method: 'PUT', body }),
+      transformResponse: unwrap<AttendanceSettings>('Could not save the office location'),
+      // Every check-in is compared with it when shown, so the board and the register change too.
+      invalidatesTags: [SETTINGS, ME, BOARD],
+    }),
     // Both answer with the whole settings (rules, start date and the holiday list as it now stands).
     addHoliday: builder.mutation<AttendanceSettings, { date: string; name: string }>({
       query: (body) => ({ url: '/attendance/holidays', method: 'POST', body }),
@@ -164,6 +172,7 @@ export const {
   useDecideLeaveMutation,
   useGetAttendanceSettingsQuery,
   useSaveAttendanceRulesMutation,
+  useSaveOfficeLocationMutation,
   useAddHolidayMutation,
   useDeleteHolidayMutation,
 } = attendanceAPI;

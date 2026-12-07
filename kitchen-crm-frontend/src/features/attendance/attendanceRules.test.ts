@@ -184,7 +184,23 @@ describe('countTotals', () => {
       holiday: 1,
       weeklyOff: 1,
       hours: 20.5,
+      outsideOffice: 0,
+      noLocation: 0,
     });
+  });
+
+  it('counts check-ins outside the office and without a location, as the server does', () => {
+    const t = countTotals([
+      { status: 'PRESENT', hours: 9, checkInLocation: { place: 'OUTSIDE', distanceMeters: 2400 } },
+      { status: 'LATE', hours: 8, checkInLocation: { place: 'OUTSIDE' } },
+      { status: 'IN', hours: null, checkInLocation: { place: 'NONE', issue: 'DENIED' } },
+      { status: 'PRESENT', hours: 9, checkInLocation: { place: 'OFFICE' } },
+      { status: 'PRESENT', hours: 9, checkInLocation: { place: 'NO_OFFICE' } },
+      { status: 'PRESENT', hours: 9, checkInLocation: null },
+      { status: 'PRESENT', hours: 9 },
+    ]);
+    expect(t.outsideOffice).toBe(2);
+    expect(t.noLocation).toBe(1);
   });
 
   it('counts today while working (IN) as present', () => {
@@ -239,7 +255,19 @@ describe('Today board', () => {
       row('F', 'LEAVE'),
       row('G', 'HALF_LEAVE'),
     ]);
-    expect(c).toEqual({ staff: 7, in: 3, late: 1, notIn: 1, absent: 1, onLeave: 2, off: 0 });
+    expect(c).toEqual({ staff: 7, in: 3, late: 1, notIn: 1, absent: 1, onLeave: 2, off: 0, outside: 0, noLocation: 0 });
+  });
+
+  it('counts who checked in outside the office or without a location', () => {
+    const c = countToday([
+      { ...row('A', 'IN', '09:20'), checkInLocation: { place: 'OUTSIDE', distanceMeters: 5000 } },
+      { ...row('B', 'PRESENT', '09:00'), checkInLocation: { place: 'NONE', issue: 'UNAVAILABLE' } },
+      { ...row('C', 'IN', '09:10'), checkInLocation: { place: 'OFFICE' } },
+      row('D', 'IN', '09:15'),
+    ]);
+    expect(c.outside).toBe(1);
+    expect(c.noLocation).toBe(1);
+    expect(c.in).toBe(4);
   });
 
   it('counts someone late who is still working (IN with the late flag) as late', () => {

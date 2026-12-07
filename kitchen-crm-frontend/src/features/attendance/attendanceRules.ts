@@ -240,6 +240,8 @@ export const emptyTotals = (): AttendanceTotals => ({
   weeklyOff: 0,
   noCheckout: 0,
   hours: 0,
+  outsideOffice: 0,
+  noLocation: 0,
 });
 
 /**
@@ -248,7 +250,9 @@ export const emptyTotals = (): AttendanceTotals => ({
  * half days are counted in halfDay only), and "late" every day worked with a late check-in, half
  * days included. The screens show the server's totals when it sends them; this is the fallback.
  */
-export const countTotals = (days: Pick<AttendanceDay, 'status' | 'hours' | 'late'>[]): AttendanceTotals => {
+export const countTotals = (
+  days: (Pick<AttendanceDay, 'status' | 'hours' | 'late'> & Partial<Pick<AttendanceDay, 'checkInLocation'>>)[],
+): AttendanceTotals => {
   const t = emptyTotals();
   for (const day of days) {
     const s = day.status ?? '';
@@ -261,6 +265,9 @@ export const countTotals = (days: Pick<AttendanceDay, 'status' | 'hours' | 'late
     if (s === 'HALF_LEAVE') {t.halfLeave++;}
     if (s === 'HOLIDAY') {t.holiday++;}
     if (s === 'WEEKLY_OFF') {t.weeklyOff++;}
+    // Check-ins, counted as the server counts them (AttendanceService.countPlace).
+    if (day.checkInLocation?.place === 'OUTSIDE') {t.outsideOffice = (t.outsideOffice ?? 0) + 1;}
+    if (day.checkInLocation?.place === 'NONE') {t.noLocation = (t.noLocation ?? 0) + 1;}
     const h = Number(day.hours);
     if (day.hours !== null && day.hours !== undefined && Number.isFinite(h)) {t.hours += h;}
   }
@@ -280,6 +287,8 @@ export const TOTAL_COLUMNS: { key: keyof AttendanceTotals; label: string; title:
   { key: 'holiday', label: 'H', title: 'Holidays' },
   { key: 'weeklyOff', label: 'WO', title: 'Weekly offs' },
   { key: 'hours', label: 'Hours', title: 'Hours worked' },
+  { key: 'outsideOffice', label: 'Away', title: 'Check-ins outside the office' },
+  { key: 'noLocation', label: 'No loc', title: 'Check-ins without a location' },
 ];
 
 /* ---------- Today board ---------- */
@@ -293,10 +302,16 @@ export interface TodayCounts {
   absent: number;
   onLeave: number;
   off: number;
+  /** Checked in outside the office today. */
+  outside: number;
+  /** Checked in without a location today. */
+  noLocation: number;
 }
 
 export const countToday = (rows: TodayRow[]): TodayCounts => {
-  const c: TodayCounts = { staff: rows.length, in: 0, late: 0, notIn: 0, absent: 0, onLeave: 0, off: 0 };
+  const c: TodayCounts = {
+    staff: rows.length, in: 0, late: 0, notIn: 0, absent: 0, onLeave: 0, off: 0, outside: 0, noLocation: 0,
+  };
   for (const r of rows) {
     const s = r.status ?? '';
     if (r.checkInAt || WORKED.has(s)) {c.in++;}
@@ -306,6 +321,8 @@ export const countToday = (rows: TodayRow[]): TodayCounts => {
     if (s === 'ABSENT') {c.absent++;}
     if (s === 'LEAVE' || s === 'HALF_LEAVE') {c.onLeave++;}
     if (s === 'HOLIDAY' || s === 'WEEKLY_OFF') {c.off++;}
+    if (r.checkInLocation?.place === 'OUTSIDE') {c.outside++;}
+    if (r.checkInLocation?.place === 'NONE') {c.noLocation++;}
   }
   return c;
 };

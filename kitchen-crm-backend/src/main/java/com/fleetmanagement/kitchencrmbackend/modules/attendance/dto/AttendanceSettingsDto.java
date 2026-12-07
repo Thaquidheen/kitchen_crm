@@ -26,6 +26,11 @@ public class AttendanceSettingsDto {
     private Boolean startDateSet;
     /** The server's today (yyyy-MM-dd): the screens use it rather than the browser's calendar. */
     private LocalDate today;
+    /** The office's position for check-in locations; both null while not set. */
+    private Double officeLatitude;
+    private Double officeLongitude;
+    /** How far from it still counts as the office, metres (200 unless changed). */
+    private Integer officeRadiusMeters;
     /** Every holiday, oldest first. */
     private List<HolidayDto> holidays;
 }

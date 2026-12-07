@@ -1,6 +1,7 @@
 /**
  * "Register": every staff member against every day of the month, with short codes and colours,
- * the month's totals, and the Excel export for salary. A cell opens the day; with
+ * the month's totals, and the Excel export for salary. A day checked in outside the office or
+ * without a location carries a mark, and the day shows where. A cell opens the day; with
  * attendance.correct its times can be set or cleared there, with a reason the register keeps.
  *
  * On a phone the grid scrolls sideways while the names stay put.
@@ -29,6 +30,7 @@ import {
   monthOf,
   statusMeta,
   stColours,
+  stFg,
   toHHmm,
   TOTAL_COLUMNS,
   weekdayShort,
@@ -36,6 +38,8 @@ import {
 import type { AttendanceDay, RegisterStaff } from '@/features/attendance/types';
 import { FIELD, MonthSwitcher, Panel } from '@/features/attendance/components/MonthSwitcher';
 import { StatusLegend, StatusPill } from '@/features/attendance/components/StatusPill';
+import { PlaceBadge } from '@/features/attendance/components/PlaceBadge';
+import { fmtDistance, issueText, placeFlag } from '@/features/attendance/location';
 
 interface Picked {
   staff: RegisterStaff;
@@ -163,6 +167,17 @@ function Register({ serverToday, canCorrect }: { serverToday: string; canCorrect
                       {days.map((date) => {
                         const day = byDate.get(date);
                         const m = statusMeta(day ? day.status : 'FUTURE');
+                        const flag = placeFlag(day?.checkInLocation);
+                        const where =
+                          flag === 'outside'
+                            ? ` · checked in outside the office${
+                                fmtDistance(day?.checkInLocation?.distanceMeters)
+                                  ? ` (${fmtDistance(day?.checkInLocation?.distanceMeters)})`
+                                  : ''
+                              }`
+                            : flag === 'none'
+                              ? ` · no location (${issueText(day?.checkInLocation?.issue)})`
+                              : '';
                         return (
                           <td key={date} className="p-[2px]">
                             <button
@@ -170,7 +185,7 @@ function Register({ serverToday, canCorrect }: { serverToday: string; canCorrect
                               disabled={!day}
                               title={`${fmtDate(date)}${m.label ? ` · ${m.label}` : ''}${
                                 day?.checkInAt ? ` · ${fmtClock(day.checkInAt)}–${fmtClock(day.checkOutAt)}` : ''
-                              }${day?.corrected ? ' · corrected' : ''}`}
+                              }${where}${day?.corrected ? ' · corrected' : ''}`}
                               className="relative w-[28px] h-[26px] rounded-[6px] text-[10.5px] font-bold flex items-center justify-center hover:ring-1 hover:ring-primary-600 disabled:hover:ring-0"
                               style={stColours(m.st)}
                             >
@@ -179,6 +194,17 @@ function Register({ serverToday, canCorrect }: { serverToday: string; canCorrect
                                 <span
                                   className="absolute top-[2px] right-[2px] w-[5px] h-[5px] rounded-full bg-primary-600"
                                   aria-label="corrected"
+                                />
+                              )}
+                              {flag && (
+                                <span
+                                  className="absolute bottom-[2px] left-[2px] w-[6px] h-[6px] rounded-full"
+                                  style={
+                                    flag === 'outside'
+                                      ? { background: stFg('potential') }
+                                      : { border: `1.5px solid ${stFg('lost')}` }
+                                  }
+                                  aria-label={flag === 'outside' ? 'outside office' : 'no location'}
                                 />
                               )}
                             </button>
@@ -192,7 +218,7 @@ function Register({ serverToday, canCorrect }: { serverToday: string; canCorrect
                             i === 0 ? 'border-l border-background-600 font-semibold' : ''
                           }`}
                         >
-                          {c.key === 'hours' ? fmtHours(s.totals?.hours) : s.totals?.[c.key] ?? 0}
+                          {c.key === 'hours' ? fmtHours(s.totals?.hours) : (s.totals?.[c.key] ?? 0)}
                         </td>
                       ))}
                     </tr>
@@ -205,7 +231,9 @@ function Register({ serverToday, canCorrect }: { serverToday: string; canCorrect
         <div className="px-4 py-3 border-t border-background-600 space-y-1.5">
           <StatusLegend />
           <div className="text-[11.5px] text-text-500">
-            A dot on a day means its times were set by hand. A dash is a day that does not count: before
+            A dot on a day means its times were set by hand. At the bottom left, an orange dot means the
+            check-in was outside the office, a red ring that it was done without a location. A dash is a
+            day that does not count: before
             attendance started or the person joined, or after they left. Click a day for its times
             {canCorrect ? ' or to correct them' : ''}.
           </div>
@@ -294,6 +322,20 @@ function DayDialog({
                   </div>
                 ))}
               </div>
+              {(day.checkInLocation || day.checkOutLocation) && (
+                <div className="flex items-center gap-x-3 gap-y-1.5 flex-wrap text-[12px] text-text-500">
+                  {day.checkInLocation && (
+                    <span className="inline-flex items-center gap-1.5">
+                      In <PlaceBadge location={day.checkInLocation} />
+                    </span>
+                  )}
+                  {day.checkOutLocation && (
+                    <span className="inline-flex items-center gap-1.5">
+                      Out <PlaceBadge location={day.checkOutLocation} />
+                    </span>
+                  )}
+                </div>
+              )}
               {day.corrected && (
                 <div className="text-[12px] text-text-500">
                   Times set by hand{day.correctedByName ? ` by ${day.correctedByName}` : ''}

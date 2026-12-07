@@ -5,10 +5,13 @@ import com.fleetmanagement.kitchencrmbackend.modules.attendance.dto.AttendanceSe
 import com.fleetmanagement.kitchencrmbackend.modules.attendance.dto.AttendanceSettingsRequest;
 import com.fleetmanagement.kitchencrmbackend.modules.attendance.dto.HolidayDto;
 import com.fleetmanagement.kitchencrmbackend.modules.attendance.dto.HolidayRequest;
+import com.fleetmanagement.kitchencrmbackend.modules.attendance.dto.OfficeLocationRequest;
 import com.fleetmanagement.kitchencrmbackend.modules.attendance.entity.AttendanceHoliday;
 import com.fleetmanagement.kitchencrmbackend.modules.attendance.repository.AttendanceHolidayRepository;
 import com.fleetmanagement.kitchencrmbackend.modules.attendance.repository.AttendanceRecordRepository;
 import com.fleetmanagement.kitchencrmbackend.modules.attendance.rules.AttendanceRules;
+import com.fleetmanagement.kitchencrmbackend.modules.attendance.rules.LocationRules;
+import com.fleetmanagement.kitchencrmbackend.modules.attendance.rules.LocationRules.Office;
 import com.fleetmanagement.kitchencrmbackend.modules.settings.entity.SystemSetting;
 import com.fleetmanagement.kitchencrmbackend.modules.settings.repository.SystemSettingRepository;
 import com.fleetmanagement.kitchencrmbackend.modules.settings.service.SystemSettingService;
@@ -44,6 +47,9 @@ public class AttendanceSettingsService {
     static final String HALF_DAY_HOURS = "attendance.half_day_hours";
     static final String WEEKLY_OFF = "attendance.weekly_off";
     static final String START_DATE = "attendance.start_date";
+    static final String OFFICE_LAT = "attendance.office_lat";
+    static final String OFFICE_LNG = "attendance.office_lng";
+    static final String OFFICE_RADIUS = "attendance.office_radius_m";
 
     /** Accepts 9:30 as well as 09:30; always written back as 09:30. */
     static final DateTimeFormatter TIME_IN = DateTimeFormatter.ofPattern("H:mm");
@@ -102,6 +108,28 @@ public class AttendanceSettingsService {
         return parseDate(systemSettingService.getSettingValue(START_DATE, null));
     }
 
+    /**
+     * The office check-in locations are compared with, or null while none is set (or what is stored
+     * is not a place: edited by hand). The radius falls back to its default the same way.
+     */
+    @Transactional(readOnly = true)
+    public Office officeLocation() {
+        Double lat = decimal(systemSettingService.getSettingValue(OFFICE_LAT, null));
+        Double lng = decimal(systemSettingService.getSettingValue(OFFICE_LNG, null));
+        if (!LocationRules.valid(lat, lng)) {
+            return null;
+        }
+        int radius = number(systemSettingService.getSettingValue(OFFICE_RADIUS, null), LocationRules.DEFAULT_RADIUS_M,
+                LocationRules.MIN_RADIUS_M, LocationRules.MAX_RADIUS_M);
+        return new Office(lat, lng, radius);
+    }
+
+    /** The radius in force, also while no office location is set (the form shows it). */
+    private int officeRadius() {
+        return number(systemSettingService.getSettingValue(OFFICE_RADIUS, null), LocationRules.DEFAULT_RADIUS_M,
+                LocationRules.MIN_RADIUS_M, LocationRules.MAX_RADIUS_M);
+    }
+
     @Transactional(readOnly = true)
     public AttendanceSettingsDto settings() {
         AttendanceRules r = rules();
@@ -115,6 +143,12 @@ public class AttendanceSettingsService {
         dto.setLateAfterMinutes(r.lateAfterMinutes());
         dto.setHalfDayHours(r.halfDayHours());
         dto.setWeeklyOff(r.weeklyOff().stream().map(DayOfWeek::name).collect(Collectors.toList()));
+        Office office = officeLocation();
+        if (office != null) {
+            dto.setOfficeLatitude(office.latitude());
+            dto.setOfficeLongitude(office.longitude());
+        }
+        dto.setOfficeRadiusMeters(officeRadius());
         List<HolidayDto> holidays = new ArrayList<>();
         for (AttendanceHoliday h : holidayRepository.findAllByOrderByHolidayDateAsc()) {
             holidays.add(new HolidayDto(h.getId(), h.getHolidayDate(), h.getName()));
@@ -191,6 +225,44 @@ public class AttendanceSettingsService {
         return ApiResponse.success("Attendance rules saved", settings());
     }
 
+    /**
+     * Sets the office's position and radius, or clears the position (latitude and longitude both
+     * empty). Check-ins are compared with it when they are shown, so setting it also sorts the
+     * check-ins made before it into office and outside.
+     */
+    @Transactional
+    public ApiResponse<AttendanceSettingsDto> saveOfficeLocation(OfficeLocationRequest body) {
+        if (body == null) {
+            return ApiResponse.error("Nothing to save");
+        }
+        Double lat = body.getLatitude();
+        Double lng = body.getLongitude();
+        if (lat == null && lng == null) {
+            put(OFFICE_LAT, "", "Attendance: the office's latitude, for check-in locations");
+            put(OFFICE_LNG, "", "Attendance: the office's longitude, for check-in locations");
+            return ApiResponse.success("Office location removed", settings());
+        }
+        if (!LocationRules.valid(lat, lng)) {
+            return ApiResponse.error("Give the office's latitude (-90 to 90) and longitude (-180 to 180)");
+        }
+        Integer radius = body.getRadiusMeters();
+        if (radius == null) {
+            radius = LocationRules.DEFAULT_RADIUS_M;
+        }
+        if (radius < LocationRules.MIN_RADIUS_M || radius > LocationRules.MAX_RADIUS_M) {
+            return ApiResponse.error("The office radius is between " + LocationRules.MIN_RADIUS_M + " and "
+                    + LocationRules.MAX_RADIUS_M + " metres");
+        }
+        put(OFFICE_LAT, String.valueOf(round6(lat)), "Attendance: the office's latitude, for check-in locations");
+        put(OFFICE_LNG, String.valueOf(round6(lng)), "Attendance: the office's longitude, for check-in locations");
+        put(OFFICE_RADIUS, String.valueOf(radius), "Attendance: metres from the office that still count as the office");
+        return ApiResponse.success("Office location saved", settings());
+    }
+
+    private static double round6(double degrees) {
+        return Math.round(degrees * 1_000_000d) / 1_000_000d;
+    }
+
     @Transactional
     public ApiResponse<AttendanceSettingsDto> addHoliday(HolidayRequest body) {
         LocalDate date = body == null ? null : parseDate(body.getDate());
@@ -261,6 +333,18 @@ public class AttendanceSettingsService {
         try {
             return LocalDate.parse(text.trim());
         } catch (DateTimeParseException e) {
+            return null;
+        }
+    }
+
+    /** A stored number with decimals, or null when unset, empty or not a number. */
+    private static Double decimal(String stored) {
+        if (stored == null || stored.isBlank()) {
+            return null;
+        }
+        try {
+            return Double.parseDouble(stored.trim());
+        } catch (NumberFormatException e) {
             return null;
         }
     }

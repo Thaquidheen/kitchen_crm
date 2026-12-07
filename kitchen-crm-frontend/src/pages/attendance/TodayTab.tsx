@@ -1,12 +1,14 @@
 /**
- * "Today": who is in, who is late, who has not come yet, who is away. Re-read every minute so the
- * board fills up as people check in.
+ * "Today": who is in, who is late, who has not come yet, who is away, and where each check-in and
+ * check-out was done from (office, outside with the distance, or no location). Re-read every minute
+ * so the board fills up as people check in.
  */
 import { useMemo } from 'react';
 import { useGetTodayBoardQuery } from '@/features/attendance/attendanceAPI';
 import { countToday, fmtClock, fmtHours, sortTodayRows, stFg } from '@/features/attendance/attendanceRules';
 import { Panel } from '@/features/attendance/components/MonthSwitcher';
 import { StatusPill } from '@/features/attendance/components/StatusPill';
+import { PlaceBadge } from '@/features/attendance/components/PlaceBadge';
 
 const thClass = 'px-3 py-[9px] text-left text-[11px] font-[650] tracking-[0.05em] uppercase text-text-500';
 
@@ -24,6 +26,7 @@ export function TodayTab() {
     { label: 'Not in yet', value: c.notIn, st: 'draft' },
     { label: 'Absent', value: c.absent, st: 'lost' },
     { label: 'On leave', value: c.onLeave, st: 'lead' },
+    { label: 'Outside office', value: c.outside, st: 'potential' },
   ];
 
   if (isError) {
@@ -32,7 +35,7 @@ export function TodayTab() {
 
   return (
     <div className="space-y-4">
-      <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
         {cards.map((k) => (
           <div key={k.label} className="bg-background-800 border border-background-600 rounded-[12px] px-3.5 py-3">
             <div className="flex items-center gap-1.5 text-[11.5px] font-semibold uppercase tracking-[0.05em] text-text-500">
@@ -43,6 +46,9 @@ export function TodayTab() {
               {k.value}
               {k.label === 'In' && <span className="text-[13px] font-medium text-text-500"> / {c.staff}</span>}
             </div>
+            {k.label === 'Outside office' && c.noLocation > 0 && (
+              <div className="text-[11.5px] text-text-500">+ {c.noLocation} without location</div>
+            )}
           </div>
         ))}
       </div>
@@ -54,7 +60,7 @@ export function TodayTab() {
           <div className="py-10 text-center text-[13px] text-text-500">No staff yet.</div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[560px] border-collapse">
+            <table className="w-full min-w-[620px] border-collapse">
               <thead>
                 <tr className="border-b border-background-600">
                   <th className={thClass}>Name</th>
@@ -82,8 +88,14 @@ export function TodayTab() {
                         )}
                       </div>
                     </td>
-                    <td className="px-3 py-2.5 text-[13px] text-text-900 tabular-nums">{fmtClock(r.checkInAt) || '—'}</td>
-                    <td className="px-3 py-2.5 text-[13px] text-text-900 tabular-nums">{fmtClock(r.checkOutAt) || '—'}</td>
+                    <td className="px-3 py-2.5 text-[13px] text-text-900 tabular-nums">
+                      <div>{fmtClock(r.checkInAt) || '—'}</div>
+                      <PlaceBadge location={r.checkInLocation} small />
+                    </td>
+                    <td className="px-3 py-2.5 text-[13px] text-text-900 tabular-nums">
+                      <div>{fmtClock(r.checkOutAt) || '—'}</div>
+                      <PlaceBadge location={r.checkOutLocation} small />
+                    </td>
                     <td className="px-3 py-2.5 text-[13px] text-text-700 tabular-nums">
                       {r.checkInAt ? fmtHours(r.hours) : '—'}
                     </td>

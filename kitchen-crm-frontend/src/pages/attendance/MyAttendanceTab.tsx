@@ -36,6 +36,7 @@ import type { AttendanceDay, LeaveRequest } from '@/features/attendance/types';
 import { CheckInButton } from '@/features/attendance/components/CheckInButton';
 import { FIELD, MonthSwitcher, Panel } from '@/features/attendance/components/MonthSwitcher';
 import { LeaveStatusPill, StatusLegend, StatusPill } from '@/features/attendance/components/StatusPill';
+import { PlaceBadge } from '@/features/attendance/components/PlaceBadge';
 
 const WEEK_HEAD = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
@@ -72,6 +73,7 @@ export function MyAttendanceTab({ canMark, canLeave }: { canMark: boolean; canLe
                     <>
                       {fmtSpan(today.checkInAt, today.checkOutAt)}
                       {typeof today.hoursWorked === 'number' && <span className="text-text-500">· {fmtHours(today.hoursWorked)}</span>}
+                      <PlaceBadge location={today.checkInLocation} small />
                     </>
                   ) : (
                     <span>Not checked in</span>
@@ -137,7 +139,7 @@ function MyMonth({ currentMonth }: { currentMonth: string }) {
                 >
                   <span className="text-text-500">{c.title.split(' (')[0]}</span>{' '}
                   <span className="font-semibold text-text-900 tabular-nums">
-                    {c.key === 'hours' ? fmtHours(totals.hours) : totals[c.key]}
+                    {c.key === 'hours' ? fmtHours(totals.hours) : (totals[c.key] ?? 0)}
                   </span>
                 </div>
               ))}
@@ -188,6 +190,20 @@ function MyMonth({ currentMonth }: { currentMonth: string }) {
                 {picked.checkInAt && (
                   <div className="text-text-700">
                     In {fmtClock(picked.checkInAt)} · Out {fmtClock(picked.checkOutAt) || '—'} · {fmtHours(picked.hours)}
+                  </div>
+                )}
+                {(picked.checkInLocation || picked.checkOutLocation) && (
+                  <div className="flex items-center gap-x-3 gap-y-1.5 flex-wrap text-[12px] text-text-500">
+                    {picked.checkInLocation && (
+                      <span className="inline-flex items-center gap-1.5">
+                        In <PlaceBadge location={picked.checkInLocation} small />
+                      </span>
+                    )}
+                    {picked.checkOutLocation && (
+                      <span className="inline-flex items-center gap-1.5">
+                        Out <PlaceBadge location={picked.checkOutLocation} small />
+                      </span>
+                    )}
                   </div>
                 )}
                 {picked.leave && (

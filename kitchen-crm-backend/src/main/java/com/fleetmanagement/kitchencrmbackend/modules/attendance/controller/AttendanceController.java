@@ -12,6 +12,7 @@ import com.fleetmanagement.kitchencrmbackend.modules.attendance.dto.LeaveDecisio
 import com.fleetmanagement.kitchencrmbackend.modules.attendance.dto.LeaveRequestDto;
 import com.fleetmanagement.kitchencrmbackend.modules.attendance.dto.MyMonthDto;
 import com.fleetmanagement.kitchencrmbackend.modules.attendance.dto.MyTodayDto;
+import com.fleetmanagement.kitchencrmbackend.modules.attendance.dto.OfficeLocationRequest;
 import com.fleetmanagement.kitchencrmbackend.modules.attendance.dto.RegisterDto;
 import com.fleetmanagement.kitchencrmbackend.modules.attendance.dto.TodayBoardRowDto;
 import com.fleetmanagement.kitchencrmbackend.modules.attendance.export.AttendanceRegisterExcel;
@@ -79,13 +80,13 @@ public class AttendanceController {
     @PostMapping("/check-in")
     public ResponseEntity<ApiResponse<MyTodayDto>> checkIn(@RequestBody(required = false) CheckRequest body,
                                                            @AuthenticationPrincipal UserPrincipal user) {
-        return respond(attendanceService.checkIn(user, body == null ? null : body.getNote()));
+        return respond(attendanceService.checkIn(user, body));
     }
 
     @PostMapping("/check-out")
     public ResponseEntity<ApiResponse<MyTodayDto>> checkOut(@RequestBody(required = false) CheckRequest body,
                                                             @AuthenticationPrincipal UserPrincipal user) {
-        return respond(attendanceService.checkOut(user, body == null ? null : body.getNote()));
+        return respond(attendanceService.checkOut(user, body));
     }
 
     @GetMapping("/me/month")
@@ -182,6 +183,13 @@ public class AttendanceController {
     public ResponseEntity<ApiResponse<AttendanceSettingsDto>> saveSettings(
             @RequestBody(required = false) AttendanceSettingsRequest body) {
         return respond(settingsService.saveRules(body));
+    }
+
+    @PutMapping("/settings/office-location")
+    @PreAuthorize("hasRole('SUPER_ADMIN')")
+    public ResponseEntity<ApiResponse<AttendanceSettingsDto>> saveOfficeLocation(
+            @RequestBody(required = false) OfficeLocationRequest body) {
+        return respond(settingsService.saveOfficeLocation(body));
     }
 
     @PostMapping("/holidays")

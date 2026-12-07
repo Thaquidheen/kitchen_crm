@@ -29,6 +29,45 @@ export type DayStatus =
   | 'NOT_IN_YET'
   | 'ABSENT';
 
+/**
+ * Where a check-in or check-out was done from, from the phone's GPS. Worked out against the office
+ * location each time it is read, never stored: OFFICE within the radius, OUTSIDE beyond it,
+ * NO_OFFICE while no office location is set, NONE when done without a location (issue says why).
+ * A day with nothing to say (from before locations were kept, or set by hand) has no location.
+ */
+export type LocationPlace = 'OFFICE' | 'OUTSIDE' | 'NO_OFFICE' | 'NONE';
+
+/** Why the phone gave no location. The screens send the first four; the server adds the others. */
+export type LocationIssue = 'DENIED' | 'UNAVAILABLE' | 'TIMEOUT' | 'UNSUPPORTED' | 'NOT_SENT' | 'INVALID';
+
+export interface CheckLocation {
+  /** Degrees; absent when done without a location. */
+  latitude?: number | null;
+  longitude?: number | null;
+  /** How far off the phone said it might be, metres. */
+  accuracyMeters?: number | null;
+  /** Metres from the office; absent without an office location. */
+  distanceMeters?: number | null;
+  place: LocationPlace | string;
+  issue?: LocationIssue | string | null;
+}
+
+/** POST /check-in and /check-out. A location, or the reason there is none; never a time. */
+export interface CheckBody {
+  note?: string;
+  latitude?: number;
+  longitude?: number;
+  accuracy?: number;
+  locationIssue?: LocationIssue;
+}
+
+/** PUT /settings/office-location. Latitude and longitude both null remove the office location. */
+export interface OfficeLocationBody {
+  latitude: number | null;
+  longitude: number | null;
+  radiusMeters?: number;
+}
+
 export type DayOfWeekName = 'MONDAY' | 'TUESDAY' | 'WEDNESDAY' | 'THURSDAY' | 'FRIDAY' | 'SATURDAY' | 'SUNDAY';
 
 /** GET /me/today, and the answer to a check-in or check-out. */
@@ -44,6 +83,8 @@ export interface MyToday {
   hoursWorked: number | null;
   canCheckIn: boolean;
   canCheckOut: boolean;
+  checkInLocation?: CheckLocation | null;
+  checkOutLocation?: CheckLocation | null;
   /** "HH:mm" */
   officeStart: string;
   officeEnd: string;
@@ -81,6 +122,9 @@ export interface AttendanceDay {
   checkInAt: string | null;
   checkOutAt: string | null;
   hours: number | null;
+  checkInLocation?: CheckLocation | null;
+  /** Where the last check-out was done from. */
+  checkOutLocation?: CheckLocation | null;
   /** Someone set or changed the times by hand. */
   corrected?: boolean;
   correctedByName?: string | null;
@@ -101,6 +145,10 @@ export interface AttendanceTotals {
   noCheckout: number;
   /** Hours worked in the month (decimal). */
   hours: number;
+  /** Check-ins outside the office (needs an office location). */
+  outsideOffice?: number;
+  /** Check-ins without a location. */
+  noLocation?: number;
 }
 
 /** GET /me/month */
@@ -122,6 +170,8 @@ export interface TodayRow {
   checkInAt: string | null;
   checkOutAt: string | null;
   hours: number | null;
+  checkInLocation?: CheckLocation | null;
+  checkOutLocation?: CheckLocation | null;
 }
 
 export interface RegisterStaff {
@@ -174,6 +224,11 @@ export interface AttendanceSettings extends AttendanceRules {
   /** yyyy-MM-dd, the server's today: the screens go by it, not by the browser's calendar. */
   today: string;
   holidays: Holiday[];
+  /** The office's position for check-in locations; absent while not set. */
+  officeLatitude?: number | null;
+  officeLongitude?: number | null;
+  /** Metres from it that still count as the office. */
+  officeRadiusMeters?: number | null;
 }
 
 /** PUT /records: set or clear one person's day. Both times null removes the record. */

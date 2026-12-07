@@ -5,10 +5,14 @@
  * server's, stamped when the call arrives — the browser only says "now", so a phone with the
  * wrong clock cannot move anyone's day. The state is re-read every five minutes and when the
  * window gets focus back, so a phone left open overnight shows the new day.
+ *
+ * Before checking in or out the phone is asked where it is. When it will not say, the person is
+ * asked to turn on GPS and allow it for the site, with Try again; they can still go on without
+ * it, and the server marks the day "no location". The location never stops a check-in.
  */
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { CheckCircle2, LogIn, LogOut } from 'lucide-react';
+import { CheckCircle2, Loader2, LogIn, LogOut } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { useIsSuperAdmin } from '@/features/auth/useIsSuperAdmin';
 import { usePermissions } from '@/features/permissions/usePermissions';
@@ -18,6 +22,9 @@ import { TextArea } from '@/components/ui/TextArea';
 import { ROUTES } from '@/routes/routes.config';
 import { errorText, useCheckInMutation, useCheckOutMutation, useGetMyTodayQuery } from '../attendanceAPI';
 import { checkButtonState, fmtClock, fmtHours, stColours } from '../attendanceRules';
+import { fixIssue, fixUnanswered, getPhoneLocation, placeToast, type PhoneIssue } from '../location';
+import type { CheckBody } from '../types';
+import { LocationPrompt } from './LocationPrompt';
 
 const FIVE_MINUTES = 5 * 60 * 1000;
 
@@ -34,6 +41,10 @@ export const CheckInButton: React.FC = () => {
   const [checkOut, { isLoading: checkingOut }] = useCheckOutMutation();
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [note, setNote] = useState('');
+  /** Asking the phone where it is, for a check-in or a check-out. */
+  const [locating, setLocating] = useState<'in' | 'out' | null>(null);
+  /** The phone gave no location: the "turn on GPS" question is open. */
+  const [prompt, setPrompt] = useState<{ action: 'in' | 'out'; issue: PhoneIssue; unanswered: boolean } | null>(null);
 
   // Hidden only while there is no answer at all: a background refetch that fails keeps the last
   // answer (and the button) on screen rather than making it vanish on a flaky connection.
@@ -41,26 +52,55 @@ export const CheckInButton: React.FC = () => {
   const state = checkButtonState(today);
   if (state.kind === 'none') {return null;}
 
-  const doCheckIn = async () => {
-    try {
-      const t = await checkIn().unwrap();
-      const late = t.status === 'LATE' || t.late === true ? ` — late, the office opens at ${fmtClock(t.officeStart)}` : '';
-      toast.success(`Checked in at ${fmtClock(t.checkInAt)}${late}`);
-    } catch (e) {
-      toast.error(errorText(e, 'Could not check in'));
+  /** Sends the check-in or check-out with where the phone was, or why it could not say. */
+  const send = async (action: 'in' | 'out', where: CheckBody) => {
+    if (action === 'in') {
+      try {
+        const t = await checkIn(where).unwrap();
+        const late = t.status === 'LATE' || t.late === true ? ` — late, the office opens at ${fmtClock(t.officeStart)}` : '';
+        toast.success(`Checked in at ${fmtClock(t.checkInAt)}${placeToast(t.checkInLocation)}${late}`);
+      } catch (e) {
+        toast.error(errorText(e, 'Could not check in'));
+      }
+      return;
     }
-  };
-
-  const doCheckOut = async () => {
     try {
-      const t = await checkOut(note.trim() ? { note: note.trim() } : undefined).unwrap();
-      toast.success(`Checked out at ${fmtClock(t.checkOutAt)} · ${fmtHours(t.hoursWorked)} today`);
-      setConfirmOpen(false);
+      const t = await checkOut(note.trim() ? { ...where, note: note.trim() } : where).unwrap();
+      toast.success(`Checked out at ${fmtClock(t.checkOutAt)}${placeToast(t.checkOutLocation)} · ${fmtHours(t.hoursWorked)} today`);
       setNote('');
     } catch (e) {
       toast.error(errorText(e, 'Could not check out'));
     }
   };
+
+  /** Asks the phone first; without an answer, asks the person to turn GPS on. */
+  const locateThen = async (action: 'in' | 'out') => {
+    setLocating(action);
+    const fix = await getPhoneLocation();
+    setLocating(null);
+    const issue = fixIssue(fix);
+    if (issue === null && 'latitude' in fix) {
+      setPrompt(null);
+      await send(action, { latitude: fix.latitude, longitude: fix.longitude, accuracy: fix.accuracy });
+      return;
+    }
+    setPrompt({ action, issue: issue ?? 'UNAVAILABLE', unanswered: fixUnanswered(fix) });
+  };
+
+  const doCheckIn = () => locateThen('in');
+
+  const doCheckOut = () => {
+    setConfirmOpen(false);
+    void locateThen('out');
+  };
+
+  const skipLocation = async () => {
+    if (!prompt) {return;}
+    await send(prompt.action, { locationIssue: prompt.issue });
+    setPrompt(null);
+  };
+
+  const busy = locating !== null || checkingIn || checkingOut;
 
   const base =
     'inline-flex items-center gap-1.5 h-[34px] px-2 sm:px-3 rounded-[10px] text-[12.5px] font-semibold whitespace-nowrap transition-colors disabled:opacity-60';
@@ -68,21 +108,21 @@ export const CheckInButton: React.FC = () => {
   let button: React.ReactNode;
   if (state.kind === 'in') {
     button = (
-      <button onClick={doCheckIn} disabled={checkingIn} className={`${base} btn-raised-accent`} title="Check in now">
-        <LogIn size={15} />
-        Check in
+      <button onClick={doCheckIn} disabled={busy} className={`${base} btn-raised-accent`} title="Check in now">
+        {locating === 'in' ? <Loader2 size={15} className="animate-spin" /> : <LogIn size={15} />}
+        {locating === 'in' ? 'Finding location…' : 'Check in'}
       </button>
     );
   } else if (state.kind === 'out') {
     button = (
       <button
         onClick={() => setConfirmOpen(true)}
-        disabled={checkingOut}
+        disabled={busy}
         className={`${base} border`}
         style={{ ...stColours('quote'), borderColor: 'var(--st-quote-fg)' }}
         title={`Checked in at ${state.since}. Check out when you leave.`}
       >
-        <LogOut size={15} />
+        {locating === 'out' ? <Loader2 size={15} className="animate-spin" /> : <LogOut size={15} />}
         {/* Short below desktop width, where the header has no room: the time and "Out" are enough. */}
         <span className="lg:hidden">{state.since} · Out</span>
         <span className="hidden lg:inline">{state.text}</span>
@@ -103,6 +143,7 @@ export const CheckInButton: React.FC = () => {
     button = today.canCheckOut ? (
       <button
         onClick={() => setConfirmOpen(true)}
+        disabled={busy}
         className={base}
         style={style}
         title="Checked out. Click to check out again if you are still working."
@@ -126,6 +167,7 @@ export const CheckInButton: React.FC = () => {
               ? `You checked out at ${fmtClock(today.checkOutAt)}. Check out again now? The later time counts.`
               : `Checked in at ${fmtClock(today.checkInAt)}. Check out now? The time is taken from the office clock.`}
           </p>
+          <p className="text-[12px] text-text-500 mb-3">Your phone's location is taken with the check-out.</p>
           <TextArea
             label="Note (optional)"
             rows={2}
@@ -144,6 +186,18 @@ export const CheckInButton: React.FC = () => {
           </Button>
         </ModalFooter>
       </Modal>
+      {prompt && (
+        <LocationPrompt
+          issue={prompt.issue}
+          unanswered={prompt.unanswered}
+          action={prompt.action}
+          retrying={locating !== null}
+          sending={prompt.action === 'in' ? checkingIn : checkingOut}
+          onRetry={() => void locateThen(prompt.action)}
+          onSkip={() => void skipLocation()}
+          onClose={() => setPrompt(null)}
+        />
+      )}
     </>
   );
 };
