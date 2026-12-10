@@ -36,4 +36,15 @@ public record AttendanceRules(LocalTime officeStart, LocalTime officeEnd, int la
     public boolean isWeeklyOff(DayOfWeek day) {
         return weeklyOff.contains(day);
     }
+
+    /**
+     * These rules with a staff member's own start and end of the day (see StaffHours); the late
+     * minutes, half-day hours and weekly off stay the office's. Without own hours, these rules.
+     */
+    public AttendanceRules forPerson(StaffHours own) {
+        if (own == null || !own.hasOwnHours()) {
+            return this;
+        }
+        return new AttendanceRules(own.start(), own.end(), lateAfterMinutes, halfDayHours, weeklyOff);
+    }
 }

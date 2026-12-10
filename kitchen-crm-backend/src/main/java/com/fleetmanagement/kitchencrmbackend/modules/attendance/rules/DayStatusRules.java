@@ -79,7 +79,7 @@ public final class DayStatusRules {
      * @param checkOut     the last check-out, or null (ignored without a check-in)
      * @param leave        approved leave covering the day
      * @param holiday      the day is an office holiday
-     * @param rules        the office rules
+     * @param rules        the office rules, with the person's own start and end when they have them
      */
     public static Day evaluate(LocalDate date, LocalDateTime now, LocalDate start, LocalDate lastDay,
                                LocalDateTime checkIn, LocalDateTime checkOut, LeaveCover leave,

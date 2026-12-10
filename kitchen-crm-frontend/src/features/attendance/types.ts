@@ -32,10 +32,11 @@ export type DayStatus =
 /**
  * Where a check-in or check-out was done from, from the phone's GPS. Worked out against the office
  * location each time it is read, never stored: OFFICE within the radius, OUTSIDE beyond it,
- * NO_OFFICE while no office location is set, NONE when done without a location (issue says why).
+ * NO_OFFICE while no office location is set, NONE when done without a location (issue says why),
+ * REMOTE for someone who works away from the office (never judged against it, nor flagged).
  * A day with nothing to say (from before locations were kept, or set by hand) has no location.
  */
-export type LocationPlace = 'OFFICE' | 'OUTSIDE' | 'NO_OFFICE' | 'NONE';
+export type LocationPlace = 'OFFICE' | 'OUTSIDE' | 'NO_OFFICE' | 'NONE' | 'REMOTE';
 
 /** Why the phone gave no location. The screens send the first four; the server adds the others. */
 export type LocationIssue = 'DENIED' | 'UNAVAILABLE' | 'TIMEOUT' | 'UNSUPPORTED' | 'NOT_SENT' | 'INVALID';
@@ -85,9 +86,13 @@ export interface MyToday {
   canCheckOut: boolean;
   checkInLocation?: CheckLocation | null;
   checkOutLocation?: CheckLocation | null;
-  /** "HH:mm" */
+  /** "HH:mm": when this person's day starts and ends (their own hours when they have them). */
   officeStart: string;
   officeEnd: string;
+  /** True when officeStart and officeEnd are this person's own hours, not the office's. */
+  ownHours?: boolean | null;
+  /** Works away from the office: the button does not ask for a location. */
+  remote?: boolean | null;
 }
 
 export interface LeaveRequest {
@@ -172,6 +177,11 @@ export interface TodayRow {
   hours: number | null;
   checkInLocation?: CheckLocation | null;
   checkOutLocation?: CheckLocation | null;
+  /** "HH:mm", their own hours; both absent when they keep the office hours. */
+  workStart?: string | null;
+  workEnd?: string | null;
+  /** Works away from the office. */
+  remote?: boolean | null;
 }
 
 export interface RegisterStaff {
@@ -180,6 +190,11 @@ export interface RegisterStaff {
   staffTypeLabel?: string | null;
   /** False for someone made inactive since (listed only when they worked in the month). */
   active?: boolean;
+  /** "HH:mm", their own hours; both absent when they keep the office hours. */
+  workStart?: string | null;
+  workEnd?: string | null;
+  /** Works away from the office. */
+  remote?: boolean | null;
   days: AttendanceDay[];
   totals: AttendanceTotals;
 }
@@ -229,6 +244,25 @@ export interface AttendanceSettings extends AttendanceRules {
   officeLongitude?: number | null;
   /** Metres from it that still count as the office. */
   officeRadiusMeters?: number | null;
+}
+
+/** GET /staff-hours: one active staff member, with their own hours or none. */
+export interface StaffHours {
+  userId: number;
+  name: string;
+  staffTypeLabel?: string | null;
+  /** "HH:mm" on the office clock; both null for the office hours. */
+  workStart: string | null;
+  workEnd: string | null;
+  remote: boolean;
+}
+
+/** PUT /staff-hours: both times null for the office hours; office hours and not remote resets them. */
+export interface StaffHoursBody {
+  userId: number;
+  workStart: string | null;
+  workEnd: string | null;
+  remote: boolean;
 }
 
 /** PUT /records: set or clear one person's day. Both times null removes the record. */

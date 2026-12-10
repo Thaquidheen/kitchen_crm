@@ -161,4 +161,19 @@ class LocationRulesTest {
         assertFalse(LocationRules.valid(null, 0.0));
         assertFalse(LocationRules.valid(0.0, Double.NaN));
     }
+
+    // ---------------------------------------------------------------- remote
+
+    @Test
+    void someoneWhoWorksRemotelyIsRemoteWhereverTheyAre() {
+        assertEquals(Place.REMOTE, LocationRules.place(lat(0.05), LNG, 30, null, OFFICE, true));
+        assertEquals(Place.REMOTE, LocationRules.place(lat(0), LNG, 10, null, OFFICE, true));
+        assertEquals(Place.REMOTE, LocationRules.place(lat(0.05), LNG, 30, null, null, true));
+        // Without a location, with a reason: still remote, not "no location".
+        assertEquals(Place.REMOTE, LocationRules.place(null, null, null, LocationRules.NOT_SENT, OFFICE, true));
+        // Nothing to say stays nothing (a day set by hand).
+        assertNull(LocationRules.place(null, null, null, null, OFFICE, true));
+        // Not remote: as before.
+        assertEquals(Place.OUTSIDE, LocationRules.place(lat(0.05), LNG, 30, null, OFFICE, false));
+    }
 }

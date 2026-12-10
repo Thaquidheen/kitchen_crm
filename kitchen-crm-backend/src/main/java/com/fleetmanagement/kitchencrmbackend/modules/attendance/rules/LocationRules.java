@@ -53,7 +53,9 @@ public final class LocationRules {
         /** A location, but no office location is set to compare it with. */
         NO_OFFICE,
         /** Done without a location; the issue says why. */
-        NONE
+        NONE,
+        /** Someone who works away from the office: never judged against it, nor asked for a location. */
+        REMOTE
     }
 
     /** The office, as the administrator set it on the Settings tab. */
@@ -133,8 +135,21 @@ public final class LocationRules {
      */
     public static Place place(BigDecimal latitude, BigDecimal longitude, Integer accuracyMeters, String issue,
                               Office office) {
+        return place(latitude, longitude, accuracyMeters, issue, office, false);
+    }
+
+    /**
+     * As above, for someone who works away from the office when remote: then any check-in or
+     * check-out is REMOTE, with or without a location (they are not asked for one). Still null when
+     * there is nothing to say (a day set by hand).
+     */
+    public static Place place(BigDecimal latitude, BigDecimal longitude, Integer accuracyMeters, String issue,
+                              Office office, boolean remote) {
         if (latitude == null || longitude == null) {
-            return issue == null ? null : Place.NONE;
+            return issue == null ? null : remote ? Place.REMOTE : Place.NONE;
+        }
+        if (remote) {
+            return Place.REMOTE;
         }
         if (office == null) {
             return Place.NO_OFFICE;

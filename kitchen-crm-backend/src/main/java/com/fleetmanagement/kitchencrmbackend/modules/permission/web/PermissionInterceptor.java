@@ -222,10 +222,12 @@ public class PermissionInterceptor implements HandlerInterceptor {
 
             // ---- attendance. Reading the office rules is open here and checked in
             // AttendanceController (any attendance permission may read them); changing them, the
-            // office location and the holidays keeps the administrator's role check on the controller. Whatever else appears
-            // under /attendance later is closed by the last rule until it gets its own.
+            // office location, the holidays and staff's own hours keeps the administrator's role check
+            // on the controller. Whatever else appears under /attendance later is closed by the last
+            // rule until it gets its own.
             new Rule(ANY, "/api/v1/attendance/settings", null),
             new Rule(ANY, "/api/v1/attendance/settings/office-location", null),
+            new Rule(ANY, "/api/v1/attendance/staff-hours", null),
             new Rule(ANY, "/api/v1/attendance/holidays", null),
             new Rule(ANY, "/api/v1/attendance/holidays/*", null),
             new Rule(READ, "/api/v1/attendance/me/today", Permission.ATTENDANCE_MARK),

@@ -14,20 +14,26 @@ import {
   useAddHolidayMutation,
   useDeleteHolidayMutation,
   useGetAttendanceSettingsQuery,
+  useGetStaffHoursQuery,
   useSaveAttendanceRulesMutation,
   useSaveOfficeLocationMutation,
+  useSaveStaffHoursMutation,
 } from '@/features/attendance/attendanceAPI';
 import {
   DAYS_OF_WEEK,
   dayOfWeekLabel,
   DEFAULT_RULES,
+  fmtClock,
   fmtDate,
+  ownHoursText,
   rulesProblem,
+  staffHoursProblem,
   startDateProblem,
   toHHmm,
 } from '@/features/attendance/attendanceRules';
-import type { AttendanceRules, AttendanceSettings, DayOfWeekName, Holiday } from '@/features/attendance/types';
+import type { AttendanceRules, AttendanceSettings, DayOfWeekName, Holiday, StaffHours } from '@/features/attendance/types';
 import { FIELD, Panel } from '@/features/attendance/components/MonthSwitcher';
+import { TimeInput12 } from '@/features/attendance/components/TimeInput12';
 import {
   DEFAULT_RADIUS_M,
   fixIssue,
@@ -66,6 +72,7 @@ export function AttendanceSettingsTab() {
         key={`${data.officeLatitude ?? ''}|${data.officeLongitude ?? ''}|${data.officeRadiusMeters ?? ''}`}
         saved={data}
       />
+      <StaffHoursPanel settings={data} />
     </div>
   );
 }
@@ -131,14 +138,14 @@ function RulesForm({ saved }: { saved: AttendanceSettings }) {
           </div>
         </div>
         <div className="grid grid-cols-2 gap-3">
-          <label className={LABEL}>
+          <div className={LABEL}>
             Office opens
-            <input type="time" className={FIELD} value={officeStart} onChange={(e) => setOfficeStart(e.target.value)} />
-          </label>
-          <label className={LABEL}>
+            <TimeInput12 label="Office opens" value={officeStart} onChange={setOfficeStart} />
+          </div>
+          <div className={LABEL}>
             Office closes
-            <input type="time" className={FIELD} value={officeEnd} onChange={(e) => setOfficeEnd(e.target.value)} />
-          </label>
+            <TimeInput12 label="Office closes" value={officeEnd} onChange={setOfficeEnd} />
+          </div>
           <label className={LABEL}>
             Late after (minutes)
             <input
@@ -167,7 +174,7 @@ function RulesForm({ saved }: { saved: AttendanceSettings }) {
           </label>
         </div>
         <div className="text-[12px] text-text-500">
-          A check-in more than {lateText || '0'} minutes after {officeStart || '—'} counts as late; a day with fewer
+          A check-in more than {lateText || '0'} minutes after {fmtClock(officeStart) || '—'} counts as late; a day with fewer
           than {halfText || '0'} hours between check-in and check-out counts as a half day.
         </div>
         <div>
@@ -468,3 +475,120 @@ function OfficeLocation({ saved }: { saved: AttendanceSettings }) {
     </Panel>
   );
 }
+
+/* ---------- Staff with their own hours, or who work remotely ---------- */
+
+function StaffHoursPanel({ settings }: { settings: AttendanceSettings }) {
+  const { data: rows, isLoading, isError } = useGetStaffHoursQuery();
+  return (
+    <Panel title="Staff hours" className="lg:col-span-2">
+      <div className="px-4 pt-3 text-[12px] text-text-500">
+        For someone who does not keep the office hours, for example working from abroad: their own start and end of
+        the day, on the office clock (India time). Late, half day, the weekly off and the holidays stay the office&apos;s.
+        Remote: their check-ins show as &quot;Remote&quot;, they are not asked for a location and never counted as
+        outside the office.
+      </div>
+      {isError ? (
+        <div className="px-4 py-6 text-[13px] text-text-700">Staff hours could not be loaded.</div>
+      ) : isLoading || !rows ? (
+        <div className="px-4 py-6 text-[13px] text-text-500">Loading…</div>
+      ) : rows.length === 0 ? (
+        <div className="px-4 py-6 text-[13px] text-text-500">No active staff.</div>
+      ) : (
+        <div className="divide-y divide-background-600 mt-2">
+          {rows.map((r) => (
+            <StaffHoursRow key={`${r.userId}|${r.workStart ?? ''}|${r.workEnd ?? ''}|${r.remote}`} row={r} settings={settings} />
+          ))}
+        </div>
+      )}
+    </Panel>
+  );
+}
+
+function StaffHoursRow({ row, settings }: { row: StaffHours; settings: AttendanceSettings }) {
+  const [save, { isLoading: saving }] = useSaveStaffHoursMutation();
+  const [editing, setEditing] = useState(false);
+  const hasOwn = !!(row.workStart && row.workEnd);
+  const [own, setOwn] = useState(hasOwn);
+  // A new range starts from the office hours, to be moved from there.
+  const [start, setStart] = useState(toHHmm(row.workStart) || toHHmm(settings.officeStart) || DEFAULT_RULES.officeStart);
+  const [end, setEnd] = useState(toHHmm(row.workEnd) || toHHmm(settings.officeEnd) || DEFAULT_RULES.officeEnd);
+  const [remote, setRemote] = useState(!!row.remote);
+  const current = ownHoursText(row.workStart, row.workEnd, row.remote);
+
+  const submit = async () => {
+    const problem = own ? staffHoursProblem(start, end, settings.lateAfterMinutes ?? DEFAULT_RULES.lateAfterMinutes) : null;
+    if (problem) {
+      toast.error(problem);
+      return;
+    }
+    try {
+      await save({ userId: row.userId, workStart: own ? start : null, workEnd: own ? end : null, remote }).unwrap();
+      toast.success(own || remote ? `${row.name}'s hours saved` : `${row.name} keeps the office hours`);
+    } catch (e) {
+      toast.error(errorText(e, 'Could not save the hours'));
+    }
+  };
+
+  return (
+    <div className="px-4 py-3">
+      <div className="flex items-center gap-3 flex-wrap">
+        <div className="min-w-[160px]">
+          <div className="text-[13px] font-semibold text-text-900">{row.name}</div>
+          {row.staffTypeLabel && <div className="text-[11.5px] text-text-500">{row.staffTypeLabel}</div>}
+        </div>
+        <div className={`text-[12.5px] ${current ? 'text-text-900 font-medium' : 'text-text-500'}`}>
+          {current || `Office hours (${fmtClock(settings.officeStart)}–${fmtClock(settings.officeEnd)})`}
+        </div>
+        <div className="flex-1" />
+        {!editing && (
+          <Button variant="secondary" size="sm" onClick={() => setEditing(true)}>
+            Change
+          </Button>
+        )}
+      </div>
+      {editing && (
+        <div className="mt-3 rounded-[11px] border border-background-600 bg-background-700 px-3.5 py-3 space-y-3">
+          <label className="flex items-center gap-2 text-[13px] text-text-900">
+            <input type="checkbox" checked={own} onChange={() => setOwn((v) => !v)} />
+            Own working hours
+          </label>
+          {own && (
+            <div className="flex flex-wrap gap-4 pl-6">
+              <div className={LABEL}>
+                Starts
+                <TimeInput12 label={`${row.name} starts`} value={start} onChange={setStart} />
+              </div>
+              <div className={LABEL}>
+                Ends
+                <TimeInput12 label={`${row.name} ends`} value={end} onChange={setEnd} />
+              </div>
+            </div>
+          )}
+          <label className="flex items-center gap-2 text-[13px] text-text-900">
+            <input type="checkbox" checked={remote} onChange={() => setRemote((v) => !v)} />
+            Works remotely (not asked for a location, shown as &quot;Remote&quot;)
+          </label>
+          <div className="flex items-center gap-2 justify-end">
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => {
+                setEditing(false);
+                setOwn(hasOwn);
+                setRemote(!!row.remote);
+              }}
+              disabled={saving}
+            >
+              Cancel
+            </Button>
+            <Button size="sm" onClick={submit} isLoading={saving}>
+              Save
+            </Button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+

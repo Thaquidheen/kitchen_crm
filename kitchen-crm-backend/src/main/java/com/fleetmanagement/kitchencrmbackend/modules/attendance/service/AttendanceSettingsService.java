@@ -167,7 +167,7 @@ public class AttendanceSettingsService {
         LocalTime start = parseTime(body.getOfficeStart());
         LocalTime end = parseTime(body.getOfficeEnd());
         if (start == null || end == null) {
-            return ApiResponse.error("Office start and end look like 09:30 and 18:30");
+            return ApiResponse.error("Give the office hours as times, like 9:30 AM and 6:30 PM");
         }
         if (!start.isBefore(end)) {
             return ApiResponse.error("The office has to start before it ends");

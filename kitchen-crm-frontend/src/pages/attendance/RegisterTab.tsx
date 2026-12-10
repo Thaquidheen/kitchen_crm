@@ -23,6 +23,8 @@ import {
   correctionProblem,
   dayOfMonth,
   fmtClock,
+  fmtSpan,
+  ownHoursText,
   fmtDate,
   fmtHours,
   MAX_REASON,
@@ -39,6 +41,7 @@ import type { AttendanceDay, RegisterStaff } from '@/features/attendance/types';
 import { FIELD, MonthSwitcher, Panel } from '@/features/attendance/components/MonthSwitcher';
 import { StatusLegend, StatusPill } from '@/features/attendance/components/StatusPill';
 import { PlaceBadge } from '@/features/attendance/components/PlaceBadge';
+import { TimeInput12 } from '@/features/attendance/components/TimeInput12';
 import { fmtDistance, issueText, placeFlag } from '@/features/attendance/location';
 
 interface Picked {
@@ -163,6 +166,11 @@ function Register({ serverToday, canCorrect }: { serverToday: string; canCorrect
                       <td className={`${stickyCell} px-3 py-1.5 border-r border-background-600`}>
                         <div className="text-[12.5px] font-semibold text-text-900 truncate max-w-[150px] sm:max-w-[200px]">{s.name}</div>
                         {s.staffTypeLabel && <div className="text-[10.5px] text-text-500">{s.staffTypeLabel}</div>}
+                        {ownHoursText(s.workStart, s.workEnd, s.remote) && (
+                          <div className="text-[10.5px] text-text-500 truncate max-w-[150px] sm:max-w-[200px]">
+                            {ownHoursText(s.workStart, s.workEnd, s.remote)}
+                          </div>
+                        )}
                       </td>
                       {days.map((date) => {
                         const day = byDate.get(date);
@@ -184,8 +192,8 @@ function Register({ serverToday, canCorrect }: { serverToday: string; canCorrect
                               onClick={() => day && setPicked({ staff: s, day })}
                               disabled={!day}
                               title={`${fmtDate(date)}${m.label ? ` · ${m.label}` : ''}${
-                                day?.checkInAt ? ` · ${fmtClock(day.checkInAt)}–${fmtClock(day.checkOutAt)}` : ''
-                              }${where}${day?.corrected ? ' · corrected' : ''}`}
+                                day?.checkInAt ? ` · ${fmtSpan(day.checkInAt, day.checkOutAt)}` : ''
+                              }${day?.checkInLocation?.place === 'REMOTE' ? ' · remote' : ''}${where}${day?.corrected ? ' · corrected' : ''}`}
                               className="relative w-[28px] h-[26px] rounded-[6px] text-[10.5px] font-bold flex items-center justify-center hover:ring-1 hover:ring-primary-600 disabled:hover:ring-0"
                               style={stColours(m.st)}
                             >
@@ -348,15 +356,15 @@ function DayDialog({
             </>
           ) : (
             <>
-              <div className="grid grid-cols-2 gap-3">
-                <label className="flex flex-col gap-1 text-[12px] text-text-700">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="flex flex-col gap-1 text-[12px] text-text-700">
                   Check-in
-                  <input type="time" className={FIELD} value={checkInAt} onChange={(e) => setCheckInAt(e.target.value)} />
-                </label>
-                <label className="flex flex-col gap-1 text-[12px] text-text-700">
+                  <TimeInput12 label="Check-in" value={checkInAt} onChange={setCheckInAt} allowEmpty />
+                </div>
+                <div className="flex flex-col gap-1 text-[12px] text-text-700">
                   Check-out
-                  <input type="time" className={FIELD} value={checkOutAt} onChange={(e) => setCheckOutAt(e.target.value)} />
-                </label>
+                  <TimeInput12 label="Check-out" value={checkOutAt} onChange={setCheckOutAt} allowEmpty />
+                </div>
               </div>
               <button
                 type="button"

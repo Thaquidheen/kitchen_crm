@@ -31,6 +31,11 @@ public class MyTodayDto {
     private Boolean canCheckIn;
     /** True once checked in, also after a check-out: checking out again moves the time. */
     private Boolean canCheckOut;
+    /** When this person's day starts and ends ("09:30", "18:30"): their own hours when they have them. */
     private String officeStart;
     private String officeEnd;
+    /** True when officeStart and officeEnd are this person's own hours, not the office's. */
+    private Boolean ownHours;
+    /** Works away from the office: the button does not ask for a location, and places read REMOTE. */
+    private Boolean remote;
 }

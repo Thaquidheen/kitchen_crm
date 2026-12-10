@@ -57,7 +57,8 @@ export const CheckInButton: React.FC = () => {
     if (action === 'in') {
       try {
         const t = await checkIn(where).unwrap();
-        const late = t.status === 'LATE' || t.late === true ? ` — late, the office opens at ${fmtClock(t.officeStart)}` : '';
+        const opens = t.ownHours ? 'your day starts at' : 'the office opens at';
+        const late = t.status === 'LATE' || t.late === true ? ` — late, ${opens} ${fmtClock(t.officeStart)}` : '';
         toast.success(`Checked in at ${fmtClock(t.checkInAt)}${placeToast(t.checkInLocation)}${late}`);
       } catch (e) {
         toast.error(errorText(e, 'Could not check in'));
@@ -73,8 +74,15 @@ export const CheckInButton: React.FC = () => {
     }
   };
 
-  /** Asks the phone first; without an answer, asks the person to turn GPS on. */
+  /**
+   * Asks the phone first; without an answer, asks the person to turn GPS on. Someone who works
+   * remotely is not asked: their check-ins are "Remote" wherever they are.
+   */
   const locateThen = async (action: 'in' | 'out') => {
+    if (today.remote) {
+      await send(action, {});
+      return;
+    }
     setLocating(action);
     const fix = await getPhoneLocation();
     setLocating(null);

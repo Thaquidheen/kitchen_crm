@@ -35,6 +35,11 @@ public class RegisterDto {
          * and the days after its last check-in read AFTER_END (a dash), not absent.
          */
         private Boolean active;
+        /** Their own hours ("12:00", "21:00"), both null when they keep the office hours. */
+        private String workStart;
+        private String workEnd;
+        /** Works away from the office. */
+        private Boolean remote;
         private List<AttendanceDayDto> days = new ArrayList<>();
         private AttendanceTotalsDto totals;
     }

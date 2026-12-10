@@ -40,6 +40,9 @@ import java.util.Map;
 public final class AttendanceRegisterExcel {
 
     private static final DateTimeFormatter DATE = DateTimeFormatter.ofPattern("dd-MM-yyyy");
+    /** 12-hour times, as on the screens: "9:42 AM". */
+    private static final DateTimeFormatter CLOCK = DateTimeFormatter.ofPattern("h:mm a", Locale.ENGLISH);
+    private static final DateTimeFormatter DATE_TIME = DateTimeFormatter.ofPattern("dd-MM-yyyy h:mm a", Locale.ENGLISH);
     private static final String[] TOTALS = {"Present", "Half day", "Late", "No check-out", "Absent", "Leave",
             "Half leave", "Holiday", "Weekly off", "Hours", "Outside office", "No location"};
     private static final String[][] LEGEND = {
@@ -111,7 +114,9 @@ public final class AttendanceRegisterExcel {
         for (RegisterDto.Staff s : register.getStaff()) {
             Row row = sheet.createRow(r++);
             String name = s.getName() == null ? "" : s.getName();
-            row.createCell(0).setCellValue(Boolean.FALSE.equals(s.getActive()) ? name + " (inactive)" : name);
+            String hours = hoursText(s.getWorkStart(), s.getWorkEnd(), s.getRemote());
+            String label = Boolean.FALSE.equals(s.getActive()) ? name + " (inactive)" : name;
+            row.createCell(0).setCellValue(hours.isEmpty() ? label : label + " (" + hours + ")");
             row.createCell(1).setCellValue(s.getStaffTypeLabel() == null ? "" : s.getStaffTypeLabel());
             for (int i = 0; i < s.getDays().size(); i++) {
                 AttendanceDayDto day = s.getDays().get(i);
@@ -147,7 +152,8 @@ public final class AttendanceRegisterExcel {
         sheet.createRow(r).createCell(0).setCellValue(
                 "Present counts every full day worked, late days and days without check-out included; "
                         + "Late and No check-out say how many of the days worked were so. "
-                        + "Outside office and No location count check-ins (see the Times sheet for where).");
+                        + "Outside office and No location count check-ins (see the Times sheet for where); "
+                        + "a remote check-in is neither. Times are on the office clock (India time).");
         sheet.createFreezePane(2, 2);
     }
 
@@ -172,8 +178,8 @@ public final class AttendanceRegisterExcel {
                 row.createCell(0).setCellValue(s.getName() == null ? "" : s.getName());
                 row.createCell(1).setCellValue(day.getDate().format(DATE));
                 row.createCell(2).setCellValue(day.getDate().getDayOfWeek().getDisplayName(TextStyle.SHORT, Locale.ENGLISH));
-                row.createCell(3).setCellValue(orEmpty(day.getCheckInAt()));
-                row.createCell(4).setCellValue(orEmpty(day.getCheckOutAt()));
+                row.createCell(3).setCellValue(clock(day.getCheckInAt()));
+                row.createCell(4).setCellValue(clock(day.getCheckOutAt()));
                 BigDecimal h = day.getHours();
                 if (h != null) {
                     Cell cell = row.createCell(5);
@@ -186,7 +192,7 @@ public final class AttendanceRegisterExcel {
                 row.createCell(9).setCellValue(orEmpty(day.getCheckOutNote()));
                 row.createCell(10).setCellValue(orEmpty(day.getCorrectedByName()));
                 row.createCell(11).setCellValue(day.getCorrectedAt() == null ? ""
-                        : day.getCorrectedAt().format(DateTimeFormatter.ofPattern("dd-MM-yyyy HH:mm")));
+                        : day.getCorrectedAt().format(DATE_TIME));
                 row.createCell(12).setCellValue(orEmpty(day.getCorrectionReason()));
                 place(row, 13, day.getCheckInLocation(), link);
                 place(row, 15, day.getCheckOutLocation(), link);
@@ -221,8 +227,28 @@ public final class AttendanceRegisterExcel {
                     : " (" + distanceText(location.getDistanceMeters()) + " away)");
             case "NO_OFFICE" -> "Location kept (no office location set)";
             case "NONE" -> "No location: " + issueText(location.getIssue());
+            case "REMOTE" -> "Remote";
             default -> "";
         };
+    }
+
+    /** "21:50" (the screens' wire format) as "9:50 PM"; '' for none, the text as it is otherwise. */
+    static String clock(String hhmm) {
+        if (hhmm == null || hhmm.isBlank()) {
+            return "";
+        }
+        try {
+            return java.time.LocalTime.parse(hhmm.trim()).format(CLOCK);
+        } catch (java.time.format.DateTimeParseException e) {
+            return hhmm;
+        }
+    }
+
+    /** "Own hours 12:00 PM–9:00 PM · Remote" for someone not on the office hours; '' otherwise. */
+    static String hoursText(String workStart, String workEnd, Boolean remote) {
+        String own = workStart != null && workEnd != null ? "Own hours " + clock(workStart) + "–" + clock(workEnd) : "";
+        String away = Boolean.TRUE.equals(remote) ? "Remote" : "";
+        return own.isEmpty() ? away : away.isEmpty() ? own : own + " · " + away;
     }
 
     static String distanceText(int metres) {
