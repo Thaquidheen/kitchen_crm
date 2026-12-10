@@ -69,7 +69,3 @@ export const PlaceAttribution: React.FC<{ className?: string }> = ({ className }
     contributors.
   </span>
 );
-
-/** True when any of the locations carries an address, so the attribution is due. */
-export const anyAddress = (locations: (CheckLocation | null | undefined)[]): boolean =>
-  locations.some((l) => !!l?.address);

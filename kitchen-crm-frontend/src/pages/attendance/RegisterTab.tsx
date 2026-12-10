@@ -35,7 +35,7 @@ import {
   fmtHours,
   fmtSpan,
   fmtTotal,
-  LOSS_OF_PAY_LEAVE,
+  leaveDayText,
   MAX_REASON,
   monthDays,
   monthLabel,
@@ -56,9 +56,9 @@ import type { StatusFilter } from '@/features/attendance/attendanceRules';
 import type { AttendanceDay, RegisterStaff } from '@/features/attendance/types';
 import { FIELD, MonthSwitcher, Panel } from '@/features/attendance/components/MonthSwitcher';
 import { StatusLegend, StatusPill } from '@/features/attendance/components/StatusPill';
-import { anyAddress, PlaceAttribution, PlaceBadge } from '@/features/attendance/components/PlaceBadge';
+import { PlaceAttribution, PlaceBadge } from '@/features/attendance/components/PlaceBadge';
 import { TimeInput12 } from '@/features/attendance/components/TimeInput12';
-import { fmtDistance, issueText, placeFlag } from '@/features/attendance/location';
+import { anyAddress, fmtDistance, issueText, placeFlag } from '@/features/attendance/location';
 
 interface Picked {
   staff: RegisterStaff;
@@ -385,13 +385,7 @@ function DayDialog({
                   </div>
                 ))}
               </div>
-              {ON_LEAVE.has(day.status ?? '') && (
-                <div className="text-[12px] text-text-500">
-                  {LOSS_OF_PAY_LEAVE.has(day.status ?? '')
-                    ? 'Leave without pay: the month\'s paid leave days were used up before this day.'
-                    : 'Paid leave: one of the month\'s paid leave days.'}
-                </div>
-              )}
+              {ON_LEAVE.has(day.status ?? '') && <div className="text-[12px] text-text-500">{leaveDayText(day.status)}</div>}
               {(day.checkInLocation || day.checkOutLocation) && (
                 // Top-aligned: with the place in words a badge is two lines, and "In" belongs beside the first.
                 <div className="flex items-start gap-x-3 gap-y-1.5 flex-wrap text-[12px] text-text-500">

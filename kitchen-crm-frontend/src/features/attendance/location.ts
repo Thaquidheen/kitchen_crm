@@ -184,6 +184,10 @@ export const hasPosition = (loc: CheckLocation | null | undefined): loc is Check
   && typeof loc.longitude === 'number' && Number.isFinite(loc.longitude);
 
 /** The place on Google Maps (a pin, nothing else in the address). */
+/** True when any of the locations carries an address, so the attribution is due. */
+export const anyAddress = (locations: (CheckLocation | null | undefined)[]): boolean =>
+  locations.some((l) => !!l?.address);
+
 export const mapsUrl = (latitude: number, longitude: number): string =>
   `https://www.google.com/maps?q=${latitude.toFixed(6)},${longitude.toFixed(6)}`;
 

@@ -24,7 +24,8 @@ import {
 } from '@/features/attendance/attendanceRules';
 import { Panel } from '@/features/attendance/components/MonthSwitcher';
 import { StatusPill } from '@/features/attendance/components/StatusPill';
-import { anyAddress, PlaceAttribution, PlaceBadge } from '@/features/attendance/components/PlaceBadge';
+import { PlaceAttribution, PlaceBadge } from '@/features/attendance/components/PlaceBadge';
+import { anyAddress } from '@/features/attendance/location';
 
 const thClass = 'px-3 py-[9px] text-left text-[11px] font-[650] tracking-[0.05em] uppercase text-text-500';
 

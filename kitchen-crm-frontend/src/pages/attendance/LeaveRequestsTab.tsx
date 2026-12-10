@@ -4,11 +4,13 @@
  * Each request says how much of it the month's paid leave days pay for and how much is leave
  * without pay (the server works that out). An approver can also record leave for someone else,
  * approved at once and up to a year back: leave the person could not ask for themselves, or an
- * absence that should count as leave.
+ * absence that should count as leave. Approved leave, past or ahead, can be revoked (a recording
+ * for the wrong person or days, an approval that was a mistake); the days then read as they would
+ * without it.
  */
 import { useMemo, useState } from 'react';
 import toast from 'react-hot-toast';
-import { CalendarPlus, Check, X } from 'lucide-react';
+import { CalendarPlus, Check, Undo2, X } from 'lucide-react';
 import { FilterChips } from '@/components/shared/FilterChips';
 import { Modal, ModalBody, ModalFooter } from '@/components/ui/Modal';
 import { Button } from '@/components/ui/Button';
@@ -19,6 +21,7 @@ import {
   useGetLeaveRequestsQuery,
   useGetLeaveStaffQuery,
   useRecordLeaveMutation,
+  useRevokeLeaveMutation,
   useServerToday,
 } from '@/features/attendance/attendanceAPI';
 import {
@@ -41,6 +44,7 @@ export function LeaveRequestsTab() {
   const { data: pending = [] } = useGetLeaveRequestsQuery('PENDING');
   const list = useMemo(() => sortLeaveRequests(data), [data]);
   const [deciding, setDeciding] = useState<{ request: LeaveRequest; approve: boolean } | null>(null);
+  const [revoking, setRevoking] = useState<LeaveRequest | null>(null);
   const [recording, setRecording] = useState(false);
   const myId = useAppSelector((state) => state.auth.user?.id);
 
@@ -101,6 +105,18 @@ export function LeaveRequestsTab() {
                     </Button>
                   </div>
                 )}
+                {/* Approved leave can be taken back by an approver, not by the person it is for (the server refuses that too). */}
+                {r.status === 'APPROVED' && !(myId !== undefined && r.userId === myId) && (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    leftIcon={<Undo2 size={14} />}
+                    onClick={() => setRevoking(r)}
+                    title="Take this approved leave back"
+                  >
+                    Revoke
+                  </Button>
+                )}
               </div>
             ))}
           </div>
@@ -115,8 +131,62 @@ export function LeaveRequestsTab() {
           onClose={() => setDeciding(null)}
         />
       )}
+      {revoking && <RevokeDialog key={revoking.id} request={revoking} onClose={() => setRevoking(null)} />}
       {recording && <RecordLeaveDialog myId={myId} onClose={() => setRecording(false)} />}
     </div>
+  );
+}
+
+/**
+ * An approver takes approved leave back, past or ahead. The days go back to what they are without
+ * the leave (absent, or worked), and the paid leave days it used are free again for the month. The
+ * staff member sees the note with the cancelled request.
+ */
+function RevokeDialog({ request, onClose }: { request: LeaveRequest; onClose: () => void }) {
+  const [note, setNote] = useState('');
+  const [revoke, { isLoading }] = useRevokeLeaveMutation();
+
+  const submit = async () => {
+    try {
+      await revoke({ id: request.id, note: note.trim() || undefined }).unwrap();
+      toast.success(`Leave ${fmtRange(request.startDate, request.endDate)} revoked`);
+      onClose();
+    } catch (e) {
+      toast.error(errorText(e, 'Could not revoke the leave'));
+    }
+  };
+
+  return (
+    <Modal isOpen onClose={onClose} title="Revoke leave" size="sm">
+      <ModalBody>
+        <p className="text-[13.5px] text-text-700 mb-3">
+          {request.name ?? 'Staff member'} · {fmtRange(request.startDate, request.endDate)}
+          {request.halfDay ? ' (half day)' : ''}
+        </p>
+        <p className="text-[13px] text-text-700 mb-3">
+          The days go back to what they are without this leave (absent, or worked), and the paid leave days it used are
+          free again. The staff member sees the note.
+        </p>
+        <label className="flex flex-col gap-1 text-[12px] text-text-700">
+          Note (optional)
+          <input
+            className={FIELD}
+            value={note}
+            maxLength={255}
+            onChange={(e) => setNote(e.target.value)}
+            placeholder="e.g. Recorded for the wrong person"
+          />
+        </label>
+      </ModalBody>
+      <ModalFooter>
+        <Button variant="ghost" onClick={onClose} disabled={isLoading}>
+          Cancel
+        </Button>
+        <Button variant="danger" onClick={submit} isLoading={isLoading}>
+          Revoke
+        </Button>
+      </ModalFooter>
+    </Modal>
   );
 }
 

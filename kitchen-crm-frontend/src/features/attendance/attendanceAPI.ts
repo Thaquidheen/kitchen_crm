@@ -138,6 +138,12 @@ export const attendanceAPI = api.injectEndpoints({
       transformResponse: unwrap<LeaveRequest>('Could not record the leave'),
       invalidatesTags: [LEAVE, ME, BOARD],
     }),
+    /** An approver takes approved leave back, past or ahead: a recording or an approval that was a mistake. */
+    revokeLeave: builder.mutation<LeaveRequest, { id: number; note?: string }>({
+      query: ({ id, ...body }) => ({ url: `/attendance/leave/${id}/revoke`, method: 'PUT', body }),
+      transformResponse: unwrap<LeaveRequest>('Could not revoke the leave'),
+      invalidatesTags: [LEAVE, ME, BOARD],
+    }),
     /** The active staff whose leave can be recorded. */
     getLeaveStaff: builder.query<StaffPick[], void>({
       query: () => '/attendance/leave/staff',
@@ -153,8 +159,9 @@ export const attendanceAPI = api.injectEndpoints({
     saveAttendanceRules: builder.mutation<AttendanceSettings, AttendanceRules>({
       query: (body) => ({ url: '/attendance/settings', method: 'PUT', body }),
       transformResponse: unwrap<AttendanceSettings>('Could not save the office rules'),
-      // Office hours and weekly offs change how every day reads.
-      invalidatesTags: [SETTINGS, ME, BOARD],
+      // Office hours, weekly offs and paid leave days change how every day reads, and how much of each
+      // leave request is paid.
+      invalidatesTags: [SETTINGS, ME, BOARD, LEAVE],
     }),
     saveOfficeLocation: builder.mutation<AttendanceSettings, OfficeLocationBody>({
       query: (body) => ({ url: '/attendance/settings/office-location', method: 'PUT', body }),
@@ -170,19 +177,21 @@ export const attendanceAPI = api.injectEndpoints({
     saveStaffHours: builder.mutation<StaffHours[], StaffHoursBody>({
       query: (body) => ({ url: '/attendance/staff-hours', method: 'PUT', body }),
       transformResponse: (r: ApiResponse<StaffHours[]>) => unwrap<StaffHours[]>('Could not save the hours')(r) ?? [],
-      // Someone's own rules change whether they are late, absent, off or on paid leave, everywhere.
-      invalidatesTags: [STAFF_HOURS, ME, BOARD],
+      // Someone's own rules change whether they are late, absent, off or on paid leave, everywhere,
+      // and the paid and unpaid share of their leave requests.
+      invalidatesTags: [STAFF_HOURS, ME, BOARD, LEAVE],
     }),
     // Both answer with the whole settings (rules, start date and the holiday list as it now stands).
+    // A holiday inside a leave request changes its working days and its split, so the lists refresh too.
     addHoliday: builder.mutation<AttendanceSettings, { date: string; name: string }>({
       query: (body) => ({ url: '/attendance/holidays', method: 'POST', body }),
       transformResponse: unwrap<AttendanceSettings>('Could not add the holiday'),
-      invalidatesTags: [SETTINGS, ME, BOARD],
+      invalidatesTags: [SETTINGS, ME, BOARD, LEAVE],
     }),
     deleteHoliday: builder.mutation<AttendanceSettings, number>({
       query: (id) => ({ url: `/attendance/holidays/${id}`, method: 'DELETE' }),
       transformResponse: unwrap<AttendanceSettings>('Could not remove the holiday'),
-      invalidatesTags: [SETTINGS, ME, BOARD],
+      invalidatesTags: [SETTINGS, ME, BOARD, LEAVE],
     }),
   }),
   overrideExisting: false,
@@ -203,6 +212,7 @@ export const {
   useGetLeaveRequestsQuery,
   useDecideLeaveMutation,
   useRecordLeaveMutation,
+  useRevokeLeaveMutation,
   useGetLeaveStaffQuery,
   useGetAttendanceSettingsQuery,
   useSaveAttendanceRulesMutation,

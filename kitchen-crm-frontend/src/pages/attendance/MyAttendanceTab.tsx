@@ -44,7 +44,8 @@ import type { AttendanceDay, LeaveRequest } from '@/features/attendance/types';
 import { CheckInButton } from '@/features/attendance/components/CheckInButton';
 import { FIELD, MonthSwitcher, Panel } from '@/features/attendance/components/MonthSwitcher';
 import { LeaveStatusPill, StatusLegend, StatusPill } from '@/features/attendance/components/StatusPill';
-import { anyAddress, PlaceAttribution, PlaceBadge } from '@/features/attendance/components/PlaceBadge';
+import { PlaceAttribution, PlaceBadge } from '@/features/attendance/components/PlaceBadge';
+import { anyAddress } from '@/features/attendance/location';
 
 const WEEK_HEAD = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
@@ -172,7 +173,7 @@ function MyMonth({ currentMonth }: { currentMonth: string }) {
               </div>
               <div className="text-[11.5px] text-text-500">
                 Approved leave is paid while your paid leave days of the month last; after that it is leave without
-                pay (LOP). A Sunday or holiday inside a leave spends none. Unused days lapse with the month.
+                pay (LOP). A weekly off or holiday inside a leave spends none. Unused days lapse with the month.
               </div>
             </div>
 

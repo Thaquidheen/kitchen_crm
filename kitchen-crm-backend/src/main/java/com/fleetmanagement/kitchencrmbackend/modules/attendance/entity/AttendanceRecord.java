@@ -4,6 +4,7 @@ import jakarta.persistence.*;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
+import org.hibernate.annotations.DynamicUpdate;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -13,8 +14,13 @@ import java.time.LocalDateTime;
  * One person's attendance on one day (V167): the first check-in and the last check-out, both from
  * the server clock. The person is kept as a plain id: the database removes these rows when the user
  * is deleted for good. A row someone set by hand carries who did it, when and why.
+ *
+ * <p>Updated column by column (DynamicUpdate): the place in words is written onto the row by a
+ * background thread ({@link com.fleetmanagement.kitchencrmbackend.modules.attendance.service.AttendancePlaces}),
+ * and a check-out saved in the meantime must not put the whole row back without it.
  */
 @Entity
+@DynamicUpdate
 @Table(name = "attendance_records")
 @Getter
 @Setter

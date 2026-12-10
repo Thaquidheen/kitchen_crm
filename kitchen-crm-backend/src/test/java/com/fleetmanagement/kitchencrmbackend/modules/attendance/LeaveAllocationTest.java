@@ -80,6 +80,20 @@ class LeaveAllocationTest {
     }
 
     @Test
+    void daysBeforeThePersonsFirstDayCountNothing() {
+        // Attendance (or the person) started on Monday 7 December: leave on the 3rd and 4th spends nothing and
+        // is neither paid nor unpaid, exactly as the register shows a dash for those days.
+        LocalDate first = LocalDate.of(2026, 12, 7);
+        assertSplit("0", "0", LeaveAllocation.split(leave(1, 3, 4), List.of(), RULES, NO_HOLIDAYS, first));
+        // Straddling it: only the 7th and 8th count, both paid.
+        assertSplit("2", "0", LeaveAllocation.split(leave(1, 3, 8), List.of(), RULES, NO_HOLIDAYS, first));
+        // Earlier approved leave before the first day does not use up the month's days either.
+        assertSplit("2", "0", LeaveAllocation.split(leave(2, 9, 10), List.of(leave(1, 1, 2)), RULES, NO_HOLIDAYS, first));
+        // With no first day known, every day counts (the four-argument form).
+        assertSplit("2", "0", LeaveAllocation.split(leave(1, 3, 4), List.of(), RULES, NO_HOLIDAYS, null));
+    }
+
+    @Test
     void thePersonsOwnRulesAreUsed() {
         // Someone off on Fridays with 3 paid days: Thu 3 to Mon 7 December is Thu, Sat, Sun, Mon = 4 working days, 3 paid.
         AttendanceRules theirs = RULES.forPerson(new StaffHours(null, null, true, EnumSet.of(DayOfWeek.FRIDAY), new BigDecimal("3")));

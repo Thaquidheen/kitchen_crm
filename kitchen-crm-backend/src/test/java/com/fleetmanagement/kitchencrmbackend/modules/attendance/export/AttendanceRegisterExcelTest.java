@@ -146,6 +146,8 @@ class AttendanceRegisterExcelTest {
             assertEquals(1, (int) reg.getRow(2).getCell(totalsAt + 7).getNumericCellValue());
             assertEquals("Loss of pay days", reg.getRow(0).getCell(totalsAt + 16).getStringCellValue());
             assertEquals(2.0, reg.getRow(2).getCell(totalsAt + 16).getNumericCellValue(), 1e-9);
+            // Whole days read "2", not "2." (Excel shows a decimal point whenever the format has one).
+            assertEquals("General", reg.getRow(2).getCell(totalsAt + 16).getCellStyle().getDataFormatString());
             String legend = "";
             for (Row row : reg) {
                 if (row.getCell(0) != null && row.getCell(0).getCellType() == CellType.STRING) {

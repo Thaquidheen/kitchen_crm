@@ -243,9 +243,10 @@ public class PermissionInterceptor implements HandlerInterceptor {
             new Rule(Set.of("PUT"), "/api/v1/attendance/leave/*/cancel", Permission.ATTENDANCE_LEAVE),
             new Rule(READ, "/api/v1/attendance/leave", Permission.ATTENDANCE_APPROVE_LEAVE),
             new Rule(Set.of("PUT"), "/api/v1/attendance/leave/*/decide", Permission.ATTENDANCE_APPROVE_LEAVE),
-            // Recording leave for a staff member (approved at once) is deciding on it.
+            // Recording leave for a staff member (approved at once) is deciding on it; so is taking approved leave back.
             new Rule(Set.of("POST"), "/api/v1/attendance/leave/record", Permission.ATTENDANCE_APPROVE_LEAVE),
             new Rule(READ, "/api/v1/attendance/leave/staff", Permission.ATTENDANCE_APPROVE_LEAVE),
+            new Rule(Set.of("PUT"), "/api/v1/attendance/leave/*/revoke", Permission.ATTENDANCE_APPROVE_LEAVE),
             new Rule(ANY, "/api/v1/attendance/**", Permission.ATTENDANCE_REGISTER)
     );
 

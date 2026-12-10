@@ -40,6 +40,9 @@ class AttendanceRulesInterceptorTest {
         // recording leave for someone, and the list of staff it can be recorded for
         assertEquals(Permission.ATTENDANCE_APPROVE_LEAVE, PermissionInterceptor.needed("POST", BASE + "/leave/record"));
         assertEquals(Permission.ATTENDANCE_APPROVE_LEAVE, PermissionInterceptor.needed("GET", BASE + "/leave/staff"));
+        // taking approved leave back is for whoever may approve it, cancelling one's own request for the person
+        assertEquals(Permission.ATTENDANCE_APPROVE_LEAVE, PermissionInterceptor.needed("PUT", BASE + "/leave/7/revoke"));
+        assertEquals(Permission.ATTENDANCE_APPROVE_LEAVE, PermissionInterceptor.needed("PUT", BASE + "/leave/0x7/revoke"));
         // but asking for one's own leave stays with the person
         assertEquals(Permission.ATTENDANCE_LEAVE, PermissionInterceptor.needed("POST", BASE + "/leave"));
     }
@@ -66,5 +69,7 @@ class AttendanceRulesInterceptorTest {
         assertEquals(Permission.ATTENDANCE_REGISTER, PermissionInterceptor.needed("GET", BASE + "/staff-hours/x"));
         assertEquals(Permission.ATTENDANCE_REGISTER, PermissionInterceptor.needed("PUT", BASE + "/leave/record"));
         assertEquals(Permission.ATTENDANCE_REGISTER, PermissionInterceptor.needed("GET", BASE + "/leave/staff/5"));
+        assertEquals(Permission.ATTENDANCE_REGISTER, PermissionInterceptor.needed("POST", BASE + "/leave/7/revoke"));
+        assertEquals(Permission.ATTENDANCE_REGISTER, PermissionInterceptor.needed("PUT", BASE + "/leave/7/revoke/x"));
     }
 }

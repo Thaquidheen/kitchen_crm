@@ -10,6 +10,7 @@ import com.fleetmanagement.kitchencrmbackend.modules.attendance.entity.LeaveRequ
 import com.fleetmanagement.kitchencrmbackend.modules.attendance.repository.AttendanceHolidayRepository;
 import com.fleetmanagement.kitchencrmbackend.modules.attendance.repository.LeaveRequestRepository;
 import com.fleetmanagement.kitchencrmbackend.modules.attendance.rules.AttendanceRules;
+import com.fleetmanagement.kitchencrmbackend.modules.attendance.rules.DayStatusRules;
 import com.fleetmanagement.kitchencrmbackend.modules.attendance.rules.LeaveAllocation;
 import com.fleetmanagement.kitchencrmbackend.modules.attendance.rules.LeaveAllocation.Split;
 import com.fleetmanagement.kitchencrmbackend.modules.attendance.rules.StaffHours;
@@ -40,14 +41,19 @@ import java.util.Set;
  * Leave: staff ask, the administrator (or whoever may approve leave) approves or refuses, or records
  * leave for a staff member outright (approved at once: for an absence that is to be leave after the
  * fact), and the person can take back a request that is still pending or approved leave that has
- * not started. Only approved leave changes what a day counts as. How much of a request is paid and
- * how much is loss of pay (the month's paid leave days, see PaidLeaveLedger) is shown with every
- * request so whoever decides sees it first.
+ * not started. An approver can revoke approved leave, past or ahead (a recording for the wrong
+ * person or days, an approval that was a mistake). Only approved leave changes what a day counts
+ * as. How much of a request is paid and how much is loss of pay (the month's paid leave days, see
+ * PaidLeaveLedger) is shown with every request so whoever decides sees it first; days before the
+ * person's first counted day (see DayStatusRules.startOf) are nobody's and count nothing, as in
+ * the register.
  */
 @Service
 public class LeaveService {
 
     public static final String NOT_FOUND = "Leave request not found";
+    static final String OWN_REVOKE = "Someone else has to take back your own leave";
+    static final String STILL_WAITING = "This request is still waiting: approve or refuse it";
 
     /** A request covers at most this many days. */
     static final int MAX_DAYS = 60;
@@ -59,6 +65,7 @@ public class LeaveService {
     static final int MAX_DAYS_AHEAD = 365;
 
     private static final DateTimeFormatter SHORT = DateTimeFormatter.ofPattern("d MMM", Locale.ENGLISH);
+    private static final DateTimeFormatter LONG = DateTimeFormatter.ofPattern("d MMM yyyy", Locale.ENGLISH);
     private static final Set<String> OPEN = Set.of(LeaveRequest.PENDING, LeaveRequest.APPROVED);
 
     @Autowired
@@ -89,6 +96,10 @@ public class LeaveService {
         Dates dates = dates(body, MAX_DAYS_BACK, "your leave");
         if (dates.problem != null) {
             return ApiResponse.error(dates.problem);
+        }
+        String before = beforeFirstDay(person, dates, "Your");
+        if (before != null) {
+            return ApiResponse.error(before);
         }
         String reason = AttendanceService.clean(body.getReason());
         if (reason != null && reason.length() > 500) {
@@ -227,6 +238,10 @@ public class LeaveService {
         if (dates.problem != null) {
             return ApiResponse.error(dates.problem);
         }
+        String before = beforeFirstDay(person, dates, person.name() + "'s");
+        if (before != null) {
+            return ApiResponse.error(before);
+        }
         String reason = AttendanceService.clean(body.getReason());
         if (reason != null && reason.length() > 500) {
             return ApiResponse.error("The reason is at most 500 characters");
@@ -255,6 +270,43 @@ public class LeaveService {
         return ApiResponse.success("Leave recorded for " + person.name() + ", " + range(l) + paidText(dto), dto);
     }
 
+    /**
+     * Approved leave taken back by whoever may approve leave, past or ahead: leave recorded for the
+     * wrong person or the wrong days, an approval that was a mistake. The days read as they would
+     * without it (absent, or worked) and the paid leave days it used are free again. Not one's own;
+     * a request still waiting is refused instead.
+     */
+    @Transactional
+    public ApiResponse<LeaveRequestDto> revoke(Long id, LeaveDecisionRequest body, UserPrincipal by) {
+        LeaveRequest l = id == null ? null : repository.findById(id).orElse(null);
+        if (l == null) {
+            return ApiResponse.error(NOT_FOUND);
+        }
+        if (by != null && l.getUserId().equals(by.getId())) {
+            return ApiResponse.error(OWN_REVOKE);
+        }
+        if (LeaveRequest.PENDING.equals(l.getStatus())) {
+            return ApiResponse.error(STILL_WAITING);
+        }
+        if (!LeaveRequest.APPROVED.equals(l.getStatus())) {
+            return ApiResponse.error("This leave is already " + l.getStatus().toLowerCase(Locale.ROOT));
+        }
+        String note = AttendanceService.clean(body == null ? null : body.getNote());
+        if (note != null && note.length() > 255) {
+            return ApiResponse.error("The note is at most 255 characters");
+        }
+        String name = by != null ? by.getName() : null;
+        l.setStatus(LeaveRequest.CANCELLED);
+        l.setDecidedByUserId(by != null ? by.getId() : null);
+        l.setDecidedByName(name);
+        l.setDecidedAt(LocalDateTime.now());
+        l.setDecisionNote("Revoked" + (name != null ? " by " + name : "") + (note != null ? ": " + note : ""));
+        repository.save(l);
+        Person person = staff.all().get(l.getUserId());
+        String who = person != null && person.name() != null ? person.name() + "'s leave " : "Leave ";
+        return ApiResponse.success(who + range(l) + " revoked", dto(l, person, context(List.of(l))));
+    }
+
     /** Whom leave can be recorded for: every active staff member, by name. */
     @Transactional(readOnly = true)
     public List<StaffPickDto> staffForLeave() {
@@ -274,6 +326,28 @@ public class LeaveService {
     static boolean cancellable(LeaveRequest l, LocalDate today) {
         return LeaveRequest.PENDING.equals(l.getStatus())
                 || (LeaveRequest.APPROVED.equals(l.getStatus()) && l.getStartDate().isAfter(today));
+    }
+
+    /**
+     * The first day the person counts on: the later of their account's creation and the attendance
+     * start date (the register's rule, DayStatusRules.startOf). Null when neither is known.
+     */
+    private static LocalDate firstDay(Person person, LocalDate attendanceStart) {
+        return DayStatusRules.startOf(person != null ? person.since() : null, attendanceStart);
+    }
+
+    /**
+     * Leave that ends before the person's first counted day changes nothing (those days are a dash in
+     * the register), so it is refused with a word on why. Null when the dates are fine.
+     *
+     * @param whose "Your" or "Asha's", for the message
+     */
+    private String beforeFirstDay(Person person, Dates dates, String whose) {
+        LocalDate first = firstDay(person, settingsService.startDate());
+        if (first == null || !dates.end.isBefore(first)) {
+            return null;
+        }
+        return whose + " attendance is counted from " + first.format(LONG) + ": leave before that day changes nothing";
     }
 
     /** The days asked for, read and checked; problem says what is wrong when something is. */
@@ -345,10 +419,11 @@ public class LeaveService {
 
     /**
      * What working days and paid days are judged by: the office rules, each person's own, every
-     * holiday, and the approved leave of the people concerned in the months concerned.
+     * holiday, the attendance start date, and the approved leave of the people concerned in the
+     * months concerned.
      */
     private record Context(AttendanceRules office, Map<Long, StaffHours> hours, Set<LocalDate> holidays,
-                           LocalDate today, Map<Long, List<LeaveAllocation.Leave>> approved) {
+                           LocalDate today, LocalDate start, Map<Long, List<LeaveAllocation.Leave>> approved) {
 
         AttendanceRules rulesFor(Long userId) {
             return office.forPerson(hours.getOrDefault(userId, StaffHours.OFFICE));
@@ -378,7 +453,7 @@ public class LeaveService {
                 approved.computeIfAbsent(l.getUserId(), k -> new ArrayList<>()).add(leave(l));
             }
         }
-        return new Context(settingsService.rules(), staffHours.all(), holidays, LocalDate.now(), approved);
+        return new Context(settingsService.rules(), staffHours.all(), holidays, LocalDate.now(), settingsService.startDate(), approved);
     }
 
     private static LeaveAllocation.Leave leave(LeaveRequest l) {
@@ -387,6 +462,7 @@ public class LeaveService {
 
     private static LeaveRequestDto dto(LeaveRequest l, Person person, Context ctx) {
         AttendanceRules rules = ctx.rulesFor(l.getUserId());
+        LocalDate first = firstDay(person, ctx.start());
         LeaveRequestDto dto = new LeaveRequestDto();
         dto.setId(l.getId());
         dto.setUserId(l.getUserId());
@@ -399,7 +475,7 @@ public class LeaveService {
         long calendar = ChronoUnit.DAYS.between(l.getStartDate(), l.getEndDate()) + 1;
         int working = 0;
         for (LocalDate d = l.getStartDate(); !d.isAfter(l.getEndDate()); d = d.plusDays(1)) {
-            if (!ctx.holidays().contains(d) && !rules.isWeeklyOff(d.getDayOfWeek())) {
+            if (LeaveAllocation.counts(d, rules, ctx.holidays(), first)) {
                 working++;
             }
         }
@@ -407,7 +483,7 @@ public class LeaveService {
         dto.setWorkingDays(half ? (working > 0 ? new BigDecimal("0.5") : BigDecimal.ZERO) : BigDecimal.valueOf(working));
         if (LeaveRequest.PENDING.equals(l.getStatus()) || LeaveRequest.APPROVED.equals(l.getStatus())) {
             Split split = LeaveAllocation.split(leave(l), ctx.approved().getOrDefault(l.getUserId(), List.of()),
-                    rules, ctx.holidays());
+                    rules, ctx.holidays(), first);
             dto.setPaidDays(split.paid());
             dto.setUnpaidDays(split.unpaid());
         }

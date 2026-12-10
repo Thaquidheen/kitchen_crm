@@ -33,13 +33,22 @@ public final class LeaveAllocation {
     private LeaveAllocation() {
     }
 
+    /** As {@link #split(Leave, Collection, AttendanceRules, Set, LocalDate)} with every day counting. */
+    public static Split split(Leave request, Collection<Leave> approved, AttendanceRules rules, Set<LocalDate> holidays) {
+        return split(request, approved, rules, holidays, null);
+    }
+
     /**
      * @param request  the request being asked about, as if approved
      * @param approved the person's approved leave (the request itself, if among them, is skipped)
      * @param rules    the rules the person is judged by (their own days off and paid days when they have them)
      * @param holidays every office holiday
+     * @param firstDay the first day the person counts on (the later of their account's creation and the
+     *                 attendance start date, see DayStatusRules.startOf); days before it are nobody's
+     *                 and spend nothing, as in the register. Null when unknown.
      */
-    public static Split split(Leave request, Collection<Leave> approved, AttendanceRules rules, Set<LocalDate> holidays) {
+    public static Split split(Leave request, Collection<Leave> approved, AttendanceRules rules, Set<LocalDate> holidays,
+                              LocalDate firstDay) {
         BigDecimal paid = BigDecimal.ZERO;
         BigDecimal unpaid = BigDecimal.ZERO;
         YearMonth last = YearMonth.from(request.end());
@@ -47,10 +56,10 @@ public final class LeaveAllocation {
             List<Unit> units = new ArrayList<>();
             for (Leave other : approved) {
                 if (other.id() == null || request.id() == null || !other.id().equals(request.id())) {
-                    units.addAll(units(other, month, false, rules, holidays));
+                    units.addAll(units(other, month, false, rules, holidays, firstDay));
                 }
             }
-            units.addAll(units(request, month, true, rules, holidays));
+            units.addAll(units(request, month, true, rules, holidays, firstDay));
             // Date order; on the same day (which approved leave never shares) the others come first.
             units.sort(Comparator.comparing(Unit::date).thenComparing(Unit::mine));
             PaidLeaveLedger ledger = new PaidLeaveLedger(rules.paidLeaveDays());
@@ -68,18 +77,23 @@ public final class LeaveAllocation {
         return new Split(paid, unpaid);
     }
 
-    /** The working days of one leave that fall in the month, each a day or half a day. */
+    /** The working days of one leave that fall in the month and count, each a day or half a day. */
     private static List<Unit> units(Leave leave, YearMonth month, boolean mine, AttendanceRules rules,
-                                    Set<LocalDate> holidays) {
+                                    Set<LocalDate> holidays, LocalDate firstDay) {
         List<Unit> out = new ArrayList<>();
         LocalDate from = leave.start().isBefore(month.atDay(1)) ? month.atDay(1) : leave.start();
         LocalDate to = leave.end().isAfter(month.atEndOfMonth()) ? month.atEndOfMonth() : leave.end();
         BigDecimal days = leave.halfDay() ? PaidLeaveLedger.HALF_DAY : PaidLeaveLedger.FULL_DAY;
         for (LocalDate d = from; !d.isAfter(to); d = d.plusDays(1)) {
-            if (!holidays.contains(d) && !rules.isWeeklyOff(d.getDayOfWeek())) {
+            if (counts(d, rules, holidays, firstDay)) {
                 out.add(new Unit(d, days, mine));
             }
         }
         return out;
+    }
+
+    /** A working day of the person's that is theirs to count: not off, not a holiday, not before their first day. */
+    public static boolean counts(LocalDate d, AttendanceRules rules, Set<LocalDate> holidays, LocalDate firstDay) {
+        return (firstDay == null || !d.isBefore(firstDay)) && !holidays.contains(d) && !rules.isWeeklyOff(d.getDayOfWeek());
     }
 }

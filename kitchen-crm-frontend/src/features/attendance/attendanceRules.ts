@@ -88,6 +88,22 @@ export const ON_LEAVE: ReadonlySet<string> = new Set(['LEAVE', 'HALF_LEAVE', 'LE
 /** Leave without pay: approved leave beyond the month's paid leave days. */
 export const LOSS_OF_PAY_LEAVE: ReadonlySet<string> = new Set(['LEAVE_UNPAID', 'HALF_LEAVE_UNPAID']);
 
+/** What a leave day cost of the month's paid leave days, for the register's day dialog; '' for other days. */
+export const leaveDayText = (status: string | null | undefined): string => {
+  switch (status) {
+    case 'LEAVE':
+      return "Paid leave: one of the month's paid leave days.";
+    case 'HALF_LEAVE':
+      return "Paid half-day leave: half of one of the month's paid leave days.";
+    case 'LEAVE_UNPAID':
+      return "Leave without pay: the month's paid leave days were used up before this day.";
+    case 'HALF_LEAVE_UNPAID':
+      return 'Half-day leave without pay: less than half a paid leave day was left for it.';
+    default:
+      return '';
+  }
+};
+
 export const LEAVE_META: Record<LeaveStatus, { label: string; st: string }> = {
   PENDING: { label: 'Waiting', st: 'potential' },
   APPROVED: { label: 'Approved', st: 'confirmed' },

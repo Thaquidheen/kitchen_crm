@@ -21,6 +21,10 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 
 /**
  * Turns a check-in's position into a place in words ("MG Road, Ernakulam, Kochi, Kerala, India")
@@ -49,6 +53,11 @@ public class PlaceLookup {
     /** Nominatim's limit is one request a second; a little more, to be on the safe side. */
     static final long MIN_GAP_MILLIS = 1100;
     static final long PAUSE_MILLIS = 5 * 60_000;
+    /**
+     * The whole exchange, headers and body, is given this long. HttpRequest's own timeout covers the
+     * wait for the headers only; a body that then never ends would hold the worker thread for good.
+     */
+    static final long TOTAL_TIMEOUT_MILLIS = 5000;
     /** A position looked up that has no place (open sea, an error answer): not asked again. */
     private static final String NOTHING = "";
     private static final ObjectMapper JSON = new ObjectMapper();
@@ -99,8 +108,20 @@ public class PlaceLookup {
                     .header("Accept-Language", "en")
                     .GET()
                     .build();
-            HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
-            return new Response(response.statusCode(), response.body());
+            CompletableFuture<HttpResponse<String>> call = client.sendAsync(request, HttpResponse.BodyHandlers.ofString());
+            try {
+                HttpResponse<String> response = call.get(TOTAL_TIMEOUT_MILLIS, TimeUnit.MILLISECONDS);
+                return new Response(response.statusCode(), response.body());
+            } catch (TimeoutException e) {
+                call.cancel(true);
+                throw new IOException("no complete answer within " + TOTAL_TIMEOUT_MILLIS + " ms");
+            } catch (ExecutionException e) {
+                Throwable cause = e.getCause();
+                if (cause instanceof IOException io) {
+                    throw io;
+                }
+                throw new IOException(cause);
+            }
         };
     }
 

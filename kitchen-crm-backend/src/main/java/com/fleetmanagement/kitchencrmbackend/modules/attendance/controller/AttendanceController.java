@@ -172,6 +172,14 @@ public class AttendanceController {
         return respond(leaveService.record(body, user));
     }
 
+    /** Approved leave taken back by whoever may approve leave: a recording or an approval that was a mistake. */
+    @PutMapping("/leave/{id}/revoke")
+    public ResponseEntity<ApiResponse<LeaveRequestDto>> revokeLeave(@PathVariable Long id,
+                                                                    @RequestBody(required = false) LeaveDecisionRequest body,
+                                                                    @AuthenticationPrincipal UserPrincipal user) {
+        return respond(leaveService.revoke(id, body, user));
+    }
+
     /** Whom leave can be recorded for. */
     @GetMapping("/leave/staff")
     public ResponseEntity<ApiResponse<List<StaffPickDto>>> leaveStaff() {

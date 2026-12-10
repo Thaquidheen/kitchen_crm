@@ -37,6 +37,7 @@ import {
   toClock12,
   TODAY_FILTERS,
   toNumber,
+  leaveDayText,
   leaveDays,
   leaveProblem,
   monthDays,
@@ -744,6 +745,18 @@ describe('finding a status', () => {
     ];
     expect(countToday(rows).onLeave).toBe(2);
     expect(sortTodayRows([...rows]).map((r) => r.name)).toEqual(['B', 'A']);
+  });
+});
+
+describe('what a leave day cost', () => {
+  it('tells a whole paid day from a half, and leave without pay from both', () => {
+    expect(leaveDayText('LEAVE')).toBe("Paid leave: one of the month's paid leave days.");
+    expect(leaveDayText('HALF_LEAVE')).toBe("Paid half-day leave: half of one of the month's paid leave days.");
+    expect(leaveDayText('LEAVE_UNPAID')).toBe("Leave without pay: the month's paid leave days were used up before this day.");
+    expect(leaveDayText('HALF_LEAVE_UNPAID')).toBe('Half-day leave without pay: less than half a paid leave day was left for it.');
+    expect(leaveDayText('PRESENT')).toBe('');
+    expect(leaveDayText(null)).toBe('');
+    expect(leaveDayText(undefined)).toBe('');
   });
 });
 

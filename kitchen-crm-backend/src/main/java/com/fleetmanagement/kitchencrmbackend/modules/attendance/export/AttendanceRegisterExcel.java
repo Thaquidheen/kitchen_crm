@@ -69,9 +69,9 @@ public final class AttendanceRegisterExcel {
             head.setAlignment(HorizontalAlignment.CENTER);
             CellStyle hours = wb.createCellStyle();
             hours.setDataFormat(wb.createDataFormat().getFormat("0.00"));
-            // Days of paid leave, in halves: "2", "1.5".
+            // Days of paid leave, in halves: "2", "1.5". General, not "0.#": Excel shows the latter as "2.".
             CellStyle days = wb.createCellStyle();
-            days.setDataFormat(wb.createDataFormat().getFormat("0.#"));
+            days.setDataFormat(wb.createDataFormat().getFormat("General"));
             Map<DayStatus, CellStyle> codeStyles = codeStyles(wb);
 
             // Check-in and check-out as real times (they sort and filter), shown 12-hour.
