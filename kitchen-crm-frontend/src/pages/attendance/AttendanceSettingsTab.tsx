@@ -137,7 +137,7 @@ function RulesForm({ saved }: { saved: AttendanceSettings }) {
             {saved.startDateSet ? '' : ' Not chosen yet: it is the first day anybody checked in.'}
           </div>
         </div>
-        <div className="grid grid-cols-2 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div className={LABEL}>
             Office opens
             <TimeInput12 label="Office opens" value={officeStart} onChange={setOfficeStart} />
@@ -524,6 +524,7 @@ function StaffHoursRow({ row, settings }: { row: StaffHours; settings: Attendanc
     }
     try {
       await save({ userId: row.userId, workStart: own ? start : null, workEnd: own ? end : null, remote }).unwrap();
+      setEditing(false);
       toast.success(own || remote ? `${row.name}'s hours saved` : `${row.name} keeps the office hours`);
     } catch (e) {
       toast.error(errorText(e, 'Could not save the hours'));

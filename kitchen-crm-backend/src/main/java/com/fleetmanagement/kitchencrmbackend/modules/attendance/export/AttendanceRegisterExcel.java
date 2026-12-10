@@ -68,6 +68,11 @@ public final class AttendanceRegisterExcel {
             hours.setDataFormat(wb.createDataFormat().getFormat("0.00"));
             Map<DayStatus, CellStyle> codeStyles = codeStyles(wb);
 
+            // Check-in and check-out as real times (they sort and filter), shown 12-hour.
+            CellStyle clock = wb.createCellStyle();
+            clock.setDataFormat(wb.createDataFormat().getFormat("h:mm AM/PM"));
+            clock.setAlignment(HorizontalAlignment.RIGHT);
+
             CellStyle link = wb.createCellStyle();
             Font blue = wb.createFont();
             blue.setUnderline(Font.U_SINGLE);
@@ -75,7 +80,7 @@ public final class AttendanceRegisterExcel {
             link.setFont(blue);
 
             register(wb.createSheet("Register"), register, head, hours, codeStyles);
-            times(wb.createSheet("Times"), register, head, hours, link);
+            times(wb.createSheet("Times"), register, head, hours, clock, link);
 
             wb.setActiveSheet(0);
             wb.write(out);
@@ -107,16 +112,18 @@ public final class AttendanceRegisterExcel {
             text(week, totalsAt + i, "", head);
             sheet.setColumnWidth(totalsAt + i, 12 * 256);
         }
-        sheet.setColumnWidth(0, 24 * 256);
+        // Wide enough for the longest name with its own hours ("Jumaila (Own hours 12:00 PM–9:00 PM · Remote)").
+        int widest = 24;
+        for (RegisterDto.Staff s : register.getStaff()) {
+            widest = Math.max(widest, staffLabel(s).length() + 2);
+        }
+        sheet.setColumnWidth(0, Math.min(widest, 60) * 256);
         sheet.setColumnWidth(1, 14 * 256);
 
         int r = 2;
         for (RegisterDto.Staff s : register.getStaff()) {
             Row row = sheet.createRow(r++);
-            String name = s.getName() == null ? "" : s.getName();
-            String ownHours = hoursText(s.getWorkStart(), s.getWorkEnd(), s.getRemote());
-            String label = Boolean.FALSE.equals(s.getActive()) ? name + " (inactive)" : name;
-            row.createCell(0).setCellValue(ownHours.isEmpty() ? label : label + " (" + ownHours + ")");
+            row.createCell(0).setCellValue(staffLabel(s));
             row.createCell(1).setCellValue(s.getStaffTypeLabel() == null ? "" : s.getStaffTypeLabel());
             for (int i = 0; i < s.getDays().size(); i++) {
                 AttendanceDayDto day = s.getDays().get(i);
@@ -157,7 +164,8 @@ public final class AttendanceRegisterExcel {
         sheet.createFreezePane(2, 2);
     }
 
-    private static void times(Sheet sheet, RegisterDto register, CellStyle head, CellStyle hours, CellStyle link) {
+    private static void times(Sheet sheet, RegisterDto register, CellStyle head, CellStyle hours, CellStyle clock,
+                              CellStyle link) {
         String[] columns = {"Staff", "Date", "Day", "Check in", "Check out", "Hours", "Status", "Late",
                 "Check-in note", "Check-out note", "Corrected by", "Corrected on", "Correction reason",
                 "Check-in place", "Check-in map", "Check-out place", "Check-out map"};
@@ -178,8 +186,8 @@ public final class AttendanceRegisterExcel {
                 row.createCell(0).setCellValue(s.getName() == null ? "" : s.getName());
                 row.createCell(1).setCellValue(day.getDate().format(DATE));
                 row.createCell(2).setCellValue(day.getDate().getDayOfWeek().getDisplayName(TextStyle.SHORT, Locale.ENGLISH));
-                row.createCell(3).setCellValue(clock(day.getCheckInAt()));
-                row.createCell(4).setCellValue(clock(day.getCheckOutAt()));
+                time(row, 3, day.getCheckInAt(), clock);
+                time(row, 4, day.getCheckOutAt(), clock);
                 BigDecimal h = day.getHours();
                 if (h != null) {
                     Cell cell = row.createCell(5);
@@ -232,6 +240,23 @@ public final class AttendanceRegisterExcel {
         };
     }
 
+    /**
+     * "21:50" (the screens' wire format) as an Excel time shown "9:50 PM", so the column sorts and
+     * filters by time; nothing for none; text it cannot read is written as it is.
+     */
+    static void time(Row row, int column, String hhmm, CellStyle style) {
+        if (hhmm == null || hhmm.isBlank()) {
+            return;
+        }
+        Cell cell = row.createCell(column);
+        try {
+            cell.setCellValue(java.time.LocalTime.parse(hhmm.trim()).toSecondOfDay() / 86_400d);
+            cell.setCellStyle(style);
+        } catch (java.time.format.DateTimeParseException e) {
+            cell.setCellValue(hhmm);
+        }
+    }
+
     /** "21:50" (the screens' wire format) as "9:50 PM"; '' for none, the text as it is otherwise. */
     static String clock(String hhmm) {
         if (hhmm == null || hhmm.isBlank()) {
@@ -242,6 +267,14 @@ public final class AttendanceRegisterExcel {
         } catch (java.time.format.DateTimeParseException e) {
             return hhmm;
         }
+    }
+
+    /** The name, "(inactive)" when they left, and their own hours / Remote when not on the office hours. */
+    static String staffLabel(RegisterDto.Staff s) {
+        String name = s.getName() == null ? "" : s.getName();
+        String ownHours = hoursText(s.getWorkStart(), s.getWorkEnd(), s.getRemote());
+        String label = Boolean.FALSE.equals(s.getActive()) ? name + " (inactive)" : name;
+        return ownHours.isEmpty() ? label : label + " (" + ownHours + ")";
     }
 
     /** "Own hours 12:00 PM–9:00 PM · Remote" for someone not on the office hours; '' otherwise. */

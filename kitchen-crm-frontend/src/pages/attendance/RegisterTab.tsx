@@ -167,7 +167,10 @@ function Register({ serverToday, canCorrect }: { serverToday: string; canCorrect
                         <div className="text-[12.5px] font-semibold text-text-900 truncate max-w-[150px] sm:max-w-[200px]">{s.name}</div>
                         {s.staffTypeLabel && <div className="text-[10.5px] text-text-500">{s.staffTypeLabel}</div>}
                         {ownHoursText(s.workStart, s.workEnd, s.remote) && (
-                          <div className="text-[10.5px] text-text-500 truncate max-w-[150px] sm:max-w-[200px]">
+                          <div
+                            className="text-[10.5px] leading-tight text-text-500 whitespace-normal max-w-[150px] sm:max-w-[200px]"
+                            title={ownHoursText(s.workStart, s.workEnd, s.remote)}
+                          >
                             {ownHoursText(s.workStart, s.workEnd, s.remote)}
                           </div>
                         )}

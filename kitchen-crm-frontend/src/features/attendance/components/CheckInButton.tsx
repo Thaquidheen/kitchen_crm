@@ -79,15 +79,23 @@ export const CheckInButton: React.FC = () => {
    * remotely is not asked: their check-ins are "Remote" wherever they are.
    */
   const locateThen = async (action: 'in' | 'out') => {
+    setLocating(action);
     if (today.remote) {
       // The flag may have been turned off since the screen last asked: ask again before skipping GPS.
-      const fresh = await refetch();
-      if (fresh.data?.remote ?? today.remote) {
+      // If that fails, ask the phone as for anyone (the server still marks a remote person Remote).
+      let stillRemote = false;
+      try {
+        const fresh = await refetch();
+        stillRemote = !!(fresh.isSuccess && fresh.data?.remote);
+      } catch {
+        stillRemote = false;
+      }
+      if (stillRemote) {
+        setLocating(null);
         await send(action, {});
         return;
       }
     }
-    setLocating(action);
     const fix = await getPhoneLocation();
     setLocating(null);
     const issue = fixIssue(fix);
