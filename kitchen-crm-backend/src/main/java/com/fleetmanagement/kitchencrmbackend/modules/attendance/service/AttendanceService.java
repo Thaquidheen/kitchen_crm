@@ -27,6 +27,7 @@ import com.fleetmanagement.kitchencrmbackend.modules.attendance.rules.LocationRu
 import com.fleetmanagement.kitchencrmbackend.modules.attendance.rules.LocationRules.Fix;
 import com.fleetmanagement.kitchencrmbackend.modules.attendance.rules.LocationRules.Office;
 import com.fleetmanagement.kitchencrmbackend.modules.attendance.rules.LocationRules.Place;
+import com.fleetmanagement.kitchencrmbackend.modules.attendance.rules.PaidLeaveLedger;
 import com.fleetmanagement.kitchencrmbackend.modules.attendance.rules.StaffHours;
 import com.fleetmanagement.kitchencrmbackend.modules.attendance.service.AttendanceStaff.Person;
 import com.fleetmanagement.kitchencrmbackend.security.UserPrincipal;
@@ -37,6 +38,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
@@ -51,6 +53,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 /**
  * Checking in and out, a person's own days, the Today board, the monthly register and corrections.
@@ -82,6 +85,8 @@ public class AttendanceService {
     private AttendanceStaff staff;
     @Autowired
     private StaffHoursService staffHours;
+    @Autowired
+    private AttendancePlaces places;
 
     /** Where the Today board puts each status: working now first, then those who came and went. */
     private static final Map<DayStatus, Integer> BOARD_ORDER = new HashMap<>();
@@ -89,7 +94,8 @@ public class AttendanceService {
     static {
         DayStatus[] order = {DayStatus.IN, DayStatus.LATE, DayStatus.PRESENT, DayStatus.HALF_DAY,
                 DayStatus.NO_CHECKOUT, DayStatus.NOT_IN_YET, DayStatus.ABSENT, DayStatus.LEAVE,
-                DayStatus.HALF_LEAVE, DayStatus.HOLIDAY, DayStatus.WEEKLY_OFF, DayStatus.BEFORE_START,
+                DayStatus.HALF_LEAVE, DayStatus.LEAVE_UNPAID, DayStatus.HALF_LEAVE_UNPAID, DayStatus.HOLIDAY,
+                DayStatus.WEEKLY_OFF, DayStatus.BEFORE_START,
                 DayStatus.AFTER_END, DayStatus.FUTURE};
         for (int i = 0; i < order.length; i++) {
             BOARD_ORDER.put(order[i], i);
@@ -126,22 +132,18 @@ public class AttendanceService {
             return dto;
         }
         LocalDate today = now.toLocalDate();
-        AttendanceRecord rec = recordRepository.findByUserIdAndWorkDate(person.id(), today).orElse(null);
-        LeaveRequest leave = approvedLeave(person.id(), today);
-        boolean holiday = holidayRepository.findByHolidayDate(today).isPresent();
-        // Someone made inactive counts up to their last check-in: today if they checked in, else not.
-        LocalDate lastDay = person.active() ? null : checkIn(rec) != null ? today : today.minusDays(1);
-        LocalDate start = DayStatusRules.startOf(person.since(), settingsService.startDate());
-        Day day = DayStatusRules.evaluate(today, now, start, lastDay, checkIn(rec), checkOut(rec),
-                cover(leave), holiday, rules);
+        // The month so far, not only today: whether today's leave is paid depends on the leave before it.
+        MonthData data = monthData(today.withDayOfMonth(1), today, person.id());
+        AttendanceRecord rec = data.record(person.id(), today);
+        Day day = evaluate(person, today, data);
+        DayStatus status = settle(day.status(), ledgerBefore(person, today, data));
         dto.setStaff(true);
-        dto.setStatus(day.status().name());
+        dto.setStatus(status.name());
         dto.setLate(day.late());
         dto.setCheckInAt(hhmm(checkIn(rec)));
         dto.setCheckOutAt(hhmm(checkOut(rec)));
-        Office office = settingsService.officeLocation();
-        dto.setCheckInLocation(checkInLocation(rec, office));
-        dto.setCheckOutLocation(checkOutLocation(rec, office));
+        dto.setCheckInLocation(checkInLocation(rec, data.office));
+        dto.setCheckOutLocation(checkOutLocation(rec, data.office));
         boolean in = checkIn(rec) != null;
         if (in) {
             LocalDateTime until = checkOut(rec) != null ? checkOut(rec) : now;
@@ -200,6 +202,8 @@ public class AttendanceService {
             }
             throw e;
         }
+        // The place in words is looked up afterwards, so the tap is not kept waiting on the map service.
+        places.fillLater(rec.getId(), true, fix.latitude(), fix.longitude());
         return ApiResponse.success("Checked in at " + now.format(CLOCK), myToday(user));
     }
 
@@ -238,6 +242,7 @@ public class AttendanceService {
         setCheckOutLocation(rec, fix);
         rec.setUpdatedAt(now);
         recordRepository.save(rec);
+        places.fillLater(rec.getId(), false, fix.latitude(), fix.longitude());
         String message = again ? "Check-out moved to " + now.format(CLOCK) : "Checked out at " + now.format(CLOCK);
         return ApiResponse.success(message, myToday(user));
     }
@@ -252,6 +257,8 @@ public class AttendanceService {
         rec.setCheckOutLng(fix.longitude());
         rec.setCheckOutAccuracyM(fix.accuracyMeters());
         rec.setCheckOutLocationIssue(fix.issue());
+        // A new position (or none): the old place in words no longer says where this check-out was.
+        rec.setCheckOutPlace(null);
     }
 
     private static String alreadyIn(AttendanceRecord rec) {
@@ -276,11 +283,12 @@ public class AttendanceService {
         dto.setStaff(true);
         MonthData data = monthData(month, person.id());
         AttendanceTotalsDto totals = new AttendanceTotalsDto();
+        PaidLeaveLedger ledger = data.ledgerFor(person.id());
         int[] minutes = {0};
         for (LocalDate date = month.atDay(1); !date.isAfter(month.atEndOfMonth()); date = date.plusDays(1)) {
-            dto.getDays().add(day(person, date, data, totals, minutes));
+            dto.getDays().add(day(person, date, data, totals, minutes, ledger));
         }
-        totals.setHours(DayStatusRules.hoursOf(minutes[0]));
+        finish(totals, ledger, minutes[0]);
         dto.setTotals(totals);
         return ApiResponse.success(dto);
     }
@@ -291,7 +299,8 @@ public class AttendanceService {
     public List<TodayBoardRowDto> todayBoard() {
         LocalDateTime now = now();
         LocalDate today = now.toLocalDate();
-        MonthData data = monthData(today, today, null);
+        // The month so far: whether someone's leave today is paid depends on their leave before it.
+        MonthData data = monthData(today.withDayOfMonth(1), today, null);
         List<TodayBoardRowDto> rows = new ArrayList<>();
         Map<TodayBoardRowDto, LocalDateTime> checkedIn = new HashMap<>();
         for (Person p : staff.all().values()) {
@@ -300,14 +309,14 @@ public class AttendanceService {
             }
             AttendanceRecord rec = data.record(p.id(), today);
             LeaveRequest leave = data.leave(p.id(), today);
-            Day day = DayStatusRules.evaluate(today, now, DayStatusRules.startOf(p.since(), data.start), null,
-                    checkIn(rec), checkOut(rec), cover(leave), data.holidays.containsKey(today), data.rulesFor(p.id()));
+            Day day = evaluate(p, today, data);
+            DayStatus status = settle(day.status(), ledgerBefore(p, today, data));
             StaffHours own = data.hoursOf(p.id());
             TodayBoardRowDto row = new TodayBoardRowDto();
             row.setUserId(p.id());
             row.setName(p.name());
             row.setStaffTypeLabel(p.staffTypeLabel());
-            row.setStatus(day.status().name());
+            row.setStatus(status.name());
             row.setLate(day.late());
             row.setCheckInAt(hhmm(checkIn(rec)));
             row.setCheckOutAt(hhmm(checkOut(rec)));
@@ -322,6 +331,8 @@ public class AttendanceService {
             row.setWorkStart(own.hasOwnHours() ? own.start().format(HH_MM) : null);
             row.setWorkEnd(own.hasOwnHours() ? own.end().format(HH_MM) : null);
             row.setRemote(own.remote());
+            row.setOwnWeeklyOff(own.hasOwnWeeklyOff() ? dayNames(own.weeklyOff()) : null);
+            row.setOwnPaidLeaveDays(own.paidLeaveDays());
             rows.add(row);
         }
         rows.sort(Comparator.comparing((TodayBoardRowDto r) -> BOARD_ORDER.getOrDefault(DayStatus.valueOf(r.getStatus()), 99))
@@ -373,12 +384,15 @@ public class AttendanceService {
             row.setWorkStart(own.hasOwnHours() ? own.start().format(HH_MM) : null);
             row.setWorkEnd(own.hasOwnHours() ? own.end().format(HH_MM) : null);
             row.setRemote(own.remote());
+            row.setOwnWeeklyOff(own.hasOwnWeeklyOff() ? dayNames(own.weeklyOff()) : null);
+            row.setOwnPaidLeaveDays(own.paidLeaveDays());
             AttendanceTotalsDto totals = new AttendanceTotalsDto();
+            PaidLeaveLedger ledger = data.ledgerFor(p.id());
             int[] minutes = {0};
             for (LocalDate date : dto.getDays()) {
-                row.getDays().add(day(p, date, data, totals, minutes));
+                row.getDays().add(day(p, date, data, totals, minutes, ledger));
             }
-            totals.setHours(DayStatusRules.hoursOf(minutes[0]));
+            finish(totals, ledger, minutes[0]);
             row.setTotals(totals);
             dto.getStaff().add(row);
         }
@@ -476,7 +490,7 @@ public class AttendanceService {
      */
     private AttendanceDayDto dayOf(Person person, LocalDate date) {
         MonthData data = monthData(YearMonth.from(date), person.id());
-        return day(person, date, data, new AttendanceTotalsDto(), new int[]{0});
+        return day(person, date, data, new AttendanceTotalsDto(), new int[]{0}, ledgerBefore(person, date, data));
     }
 
     // ------------------------------------------------------------------ shared
@@ -498,7 +512,8 @@ public class AttendanceService {
 
     /**
      * Everything a range of days needs, read once: records, approved leave, holidays, the rules and
-     * each person's own hours.
+     * each person's own rules. The range starts on the first of a month ({@link #from}): which leave
+     * days are paid is counted from there.
      */
     static final class MonthData {
         /** The office rules; see rulesFor for one person's. */
@@ -531,9 +546,14 @@ public class AttendanceService {
             return hours.getOrDefault(userId, StaffHours.OFFICE);
         }
 
-        /** The rules one person's days are judged by: the office's, with their own start and end. */
+        /** The rules one person's days are judged by: the office's, with whatever they have of their own. */
         AttendanceRules rulesFor(Long userId) {
             return rules.forPerson(hoursOf(userId));
+        }
+
+        /** A fresh month of paid leave for one person, under their rules. */
+        PaidLeaveLedger ledgerFor(Long userId) {
+            return new PaidLeaveLedger(rulesFor(userId).paidLeaveDays());
         }
 
         AttendanceRecord record(Long userId, LocalDate date) {
@@ -602,18 +622,74 @@ public class AttendanceService {
         return data;
     }
 
-    /** One day of one person, counted into the totals as it goes. */
-    private static AttendanceDayDto day(Person p, LocalDate date, MonthData data, AttendanceTotalsDto totals,
-                                        int[] minutes) {
+    /** What one day counts as for one person, before the paid-or-not of leave is settled. */
+    static Day evaluate(Person p, LocalDate date, MonthData data) {
+        AttendanceRecord rec = data.record(p.id(), date);
+        return DayStatusRules.evaluate(date, data.now, DayStatusRules.startOf(p.since(), data.start),
+                data.lastDay(p), checkIn(rec), checkOut(rec), cover(data.leave(p.id(), date)),
+                data.holidays.containsKey(date), data.rulesFor(p.id()));
+    }
+
+    /**
+     * Leave settled against the month's paid days: LEAVE and HALF_LEAVE take their day or half day
+     * from the ledger and become LEAVE_UNPAID / HALF_LEAVE_UNPAID when it does not fit. Any other
+     * status is returned as it is. Days have to be settled in date order.
+     */
+    static DayStatus settle(DayStatus status, PaidLeaveLedger ledger) {
+        if (status == DayStatus.LEAVE) {
+            return ledger.take(PaidLeaveLedger.FULL_DAY) ? status : DayStatus.LEAVE_UNPAID;
+        }
+        if (status == DayStatus.HALF_LEAVE) {
+            return ledger.take(PaidLeaveLedger.HALF_DAY) ? status : DayStatus.HALF_LEAVE_UNPAID;
+        }
+        return status;
+    }
+
+    /**
+     * One person's paid leave of the month as it stands on the morning of a date: the days from the
+     * first of the month ({@link MonthData#from}) up to the day before, replayed.
+     */
+    static PaidLeaveLedger ledgerBefore(Person p, LocalDate date, MonthData data) {
+        PaidLeaveLedger ledger = data.ledgerFor(p.id());
+        for (LocalDate d = data.from; d.isBefore(date); d = d.plusDays(1)) {
+            settle(evaluate(p, d, data).status(), ledger);
+        }
+        return ledger;
+    }
+
+    /** The month's last numbers: hours, and the paid leave as the ledger has it. */
+    static void finish(AttendanceTotalsDto t, PaidLeaveLedger ledger, int minutes) {
+        t.setHours(DayStatusRules.hoursOf(minutes));
+        t.setPaidLeaveDays(ledger.quota());
+        t.setPaidLeaveTaken(ledger.paid());
+        t.setPaidLeaveLeft(ledger.left());
+        BigDecimal lossOfPay = BigDecimal.valueOf(t.getAbsent())
+                .add(BigDecimal.valueOf(t.getUnpaidLeave()))
+                .add(PaidLeaveLedger.HALF_DAY.multiply(BigDecimal.valueOf(t.getUnpaidHalfLeave())))
+                .stripTrailingZeros();
+        t.setLossOfPayDays(lossOfPay.scale() < 0 ? lossOfPay.setScale(0) : lossOfPay);
+    }
+
+    /** DayOfWeek names in week order. */
+    static List<String> dayNames(Set<DayOfWeek> days) {
+        return days.stream().sorted().map(DayOfWeek::name).collect(Collectors.toList());
+    }
+
+    /**
+     * One day of one person, counted into the totals as it goes. Days of a month are passed in date
+     * order with the same ledger, so leave is paid while the month's paid days last.
+     */
+    static AttendanceDayDto day(Person p, LocalDate date, MonthData data, AttendanceTotalsDto totals,
+                                int[] minutes, PaidLeaveLedger ledger) {
         AttendanceRecord rec = data.record(p.id(), date);
         LeaveRequest leave = data.leave(p.id(), date);
         String holiday = data.holidays.get(date);
-        Day day = DayStatusRules.evaluate(date, data.now, DayStatusRules.startOf(p.since(), data.start),
-                data.lastDay(p), checkIn(rec), checkOut(rec), cover(leave), holiday != null, data.rulesFor(p.id()));
+        Day day = evaluate(p, date, data);
+        DayStatus status = settle(day.status(), ledger);
         AttendanceDayDto dto = new AttendanceDayDto();
         dto.setDate(date);
-        dto.setStatus(day.status().name());
-        dto.setCode(day.status().code());
+        dto.setStatus(status.name());
+        dto.setCode(status.code());
         dto.setLate(day.late());
         dto.setHours(day.hours());
         dto.setHolidayName(holiday);
@@ -631,7 +707,7 @@ public class AttendanceService {
             dto.setCorrectedAt(rec.getCorrectedAt());
             dto.setCorrectionReason(rec.getCorrectionReason());
         }
-        count(totals, day);
+        count(totals, status, day);
         countPlace(totals, dto.getCheckInLocation());
         if (day.minutes() != null) {
             minutes[0] += day.minutes();
@@ -639,9 +715,9 @@ public class AttendanceService {
         return dto;
     }
 
-    /** See AttendanceTotalsDto for what each number holds. */
-    static void count(AttendanceTotalsDto t, Day day) {
-        switch (day.status()) {
+    /** See AttendanceTotalsDto for what each number holds. The status is the day's, settled (paid or not). */
+    static void count(AttendanceTotalsDto t, DayStatus status, Day day) {
+        switch (status) {
             case IN, PRESENT, LATE -> t.setPresent(t.getPresent() + 1);
             case NO_CHECKOUT -> {
                 t.setPresent(t.getPresent() + 1);
@@ -651,13 +727,15 @@ public class AttendanceService {
             case ABSENT -> t.setAbsent(t.getAbsent() + 1);
             case LEAVE -> t.setLeave(t.getLeave() + 1);
             case HALF_LEAVE -> t.setHalfLeave(t.getHalfLeave() + 1);
+            case LEAVE_UNPAID -> t.setUnpaidLeave(t.getUnpaidLeave() + 1);
+            case HALF_LEAVE_UNPAID -> t.setUnpaidHalfLeave(t.getUnpaidHalfLeave() + 1);
             case HOLIDAY -> t.setHoliday(t.getHoliday() + 1);
             case WEEKLY_OFF -> t.setWeeklyOff(t.getWeeklyOff() + 1);
             default -> {
                 // FUTURE, BEFORE_START, AFTER_END, NOT_IN_YET: nothing to count
             }
         }
-        if (day.late() && day.status().worked()) {
+        if (day.late() && status.worked()) {
             t.setLate(t.getLate() + 1);
         }
     }
@@ -683,7 +761,7 @@ public class AttendanceService {
             return null;
         }
         return location(rec.getCheckInLat(), rec.getCheckInLng(), rec.getCheckInAccuracyM(),
-                rec.getCheckInLocationIssue(), office);
+                rec.getCheckInLocationIssue(), office, rec.getCheckInPlace());
     }
 
     /** Where the day's last check-out was done from; null without a check-out or with nothing to say. */
@@ -692,10 +770,16 @@ public class AttendanceService {
             return null;
         }
         return location(rec.getCheckOutLat(), rec.getCheckOutLng(), rec.getCheckOutAccuracyM(),
-                rec.getCheckOutLocationIssue(), office);
+                rec.getCheckOutLocationIssue(), office, rec.getCheckOutPlace());
     }
 
     static LocationDto location(BigDecimal lat, BigDecimal lng, Integer accuracy, String issue, Office office) {
+        return location(lat, lng, accuracy, issue, office, null);
+    }
+
+    /** @param address the place in words looked up for the position, or null while there is none */
+    static LocationDto location(BigDecimal lat, BigDecimal lng, Integer accuracy, String issue, Office office,
+                                String address) {
         Place place = LocationRules.place(lat, lng, accuracy, issue, office);
         if (place == null) {
             return null;
@@ -714,12 +798,8 @@ public class AttendanceService {
         dto.setLongitude(lng.doubleValue());
         dto.setAccuracyMeters(accuracy);
         dto.setDistanceMeters(LocationRules.distanceFromOffice(lat, lng, office));
+        dto.setAddress(address == null || address.isBlank() ? null : address);
         return dto;
-    }
-
-    private LeaveRequest approvedLeave(Long userId, LocalDate date) {
-        List<LeaveRequest> found = leaveRepository.findOverlappingForUser(userId, Set.of(LeaveRequest.APPROVED), date, date);
-        return found.isEmpty() ? null : found.get(0);
     }
 
     private static LeaveCover cover(LeaveRequest leave) {

@@ -11,6 +11,7 @@ import type {
   AttendanceDay,
   AttendanceRules,
   AttendanceTotals,
+  CheckLocation,
   DayOfWeekName,
   DayStatus,
   LeaveRequest,
@@ -35,8 +36,10 @@ export const STATUS_META: Record<DayStatus, StatusMeta> = {
   HALF_DAY: { label: 'Half day', code: 'HD', st: 'nego' },
   NO_CHECKOUT: { label: 'No check-out', code: 'NC', st: 'follow' },
   ABSENT: { label: 'Absent', code: 'A', st: 'lost' },
-  LEAVE: { label: 'On leave', code: 'LV', st: 'lead' },
-  HALF_LEAVE: { label: 'Half-day leave', code: '½LV', st: 'lead' },
+  LEAVE: { label: 'Paid leave', code: 'LV', st: 'lead' },
+  HALF_LEAVE: { label: 'Paid half-day leave', code: '½LV', st: 'lead' },
+  LEAVE_UNPAID: { label: 'Leave without pay', code: 'LOP', st: 'lost' },
+  HALF_LEAVE_UNPAID: { label: 'Half-day leave without pay', code: '½LOP', st: 'lost' },
   HOLIDAY: { label: 'Holiday', code: 'H', st: 'design' },
   WEEKLY_OFF: { label: 'Weekly off', code: 'WO', st: 'draft' },
   NOT_IN_YET: { label: 'Not in yet', code: '…', st: 'draft' },
@@ -65,6 +68,8 @@ export const LEGEND_ORDER: DayStatus[] = [
   'ABSENT',
   'LEAVE',
   'HALF_LEAVE',
+  'LEAVE_UNPAID',
+  'HALF_LEAVE_UNPAID',
   'HOLIDAY',
   'WEEKLY_OFF',
   'IN',
@@ -76,6 +81,12 @@ export const WORKED: ReadonlySet<string> = new Set(['IN', 'PRESENT', 'LATE', 'HA
 
 /** A full day worked, as the server's "present" total counts it: half days are counted apart. */
 export const FULL_DAY: ReadonlySet<string> = new Set(['IN', 'PRESENT', 'LATE', 'NO_CHECKOUT']);
+
+/** A day on approved leave, paid or not, whole or half. */
+export const ON_LEAVE: ReadonlySet<string> = new Set(['LEAVE', 'HALF_LEAVE', 'LEAVE_UNPAID', 'HALF_LEAVE_UNPAID']);
+
+/** Leave without pay: approved leave beyond the month's paid leave days. */
+export const LOSS_OF_PAY_LEAVE: ReadonlySet<string> = new Set(['LEAVE_UNPAID', 'HALF_LEAVE_UNPAID']);
 
 export const LEAVE_META: Record<LeaveStatus, { label: string; st: string }> = {
   PENDING: { label: 'Waiting', st: 'potential' },
@@ -127,6 +138,20 @@ export const fmtHours = (hours: number | string | null | undefined): string => {
 export const isHHmm = (value: string): boolean => /^([01]\d|2[0-3]):[0-5]\d$/.test(value);
 
 const minutesOf = (hhmm: string): number => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3, 5));
+
+/* ---------- Decimals ---------- */
+
+/** A decimal the server sends as a number or, from a BigDecimal, as text; null when it is neither. */
+export const toNumber = (value: number | string | null | undefined): number | null => {
+  const n = typeof value === 'string' && value.trim() !== '' ? Number(value) : value;
+  return typeof n === 'number' && Number.isFinite(n) ? n : null;
+};
+
+/** Days in halves, as people write them: 2 -> "2", 1.5 -> "1.5", 0.5 -> "0.5"; "—" for none. */
+export const fmtDays = (value: number | string | null | undefined): string => {
+  const n = toNumber(value);
+  return n === null ? '—' : String(Math.round(n * 10) / 10);
+};
 
 /* ---------- Days and months ---------- */
 
@@ -238,19 +263,25 @@ export const emptyTotals = (): AttendanceTotals => ({
   absent: 0,
   leave: 0,
   halfLeave: 0,
+  unpaidLeave: 0,
+  unpaidHalfLeave: 0,
   holiday: 0,
   weeklyOff: 0,
   noCheckout: 0,
   hours: 0,
   outsideOffice: 0,
   noLocation: 0,
+  lossOfPayDays: 0,
 });
 
 /**
  * Totals for a run of days, counted exactly as the server counts them (AttendanceService.count):
  * "present" is every full day worked (late days, days without check-out and today's IN included;
  * half days are counted in halfDay only), and "late" every day worked with a late check-in, half
- * days included. The screens show the server's totals when it sends them; this is the fallback.
+ * days included. Loss of pay days are the absent days plus leave without pay, a half day counting
+ * half. The month's paid leave days are the server's to say (it knows the office's number and
+ * each person's own), so they stay unknown here. The screens show the server's totals when it
+ * sends them; this is the fallback.
  */
 export const countTotals = (
   days: (Pick<AttendanceDay, 'status' | 'hours' | 'late'> & Partial<Pick<AttendanceDay, 'checkInLocation'>>)[],
@@ -265,6 +296,8 @@ export const countTotals = (
     if (s === 'ABSENT') {t.absent++;}
     if (s === 'LEAVE') {t.leave++;}
     if (s === 'HALF_LEAVE') {t.halfLeave++;}
+    if (s === 'LEAVE_UNPAID') {t.unpaidLeave++;}
+    if (s === 'HALF_LEAVE_UNPAID') {t.unpaidHalfLeave++;}
     if (s === 'HOLIDAY') {t.holiday++;}
     if (s === 'WEEKLY_OFF') {t.weeklyOff++;}
     // Check-ins, counted as the server counts them (AttendanceService.countPlace).
@@ -274,6 +307,7 @@ export const countTotals = (
     if (day.hours !== null && day.hours !== undefined && Number.isFinite(h)) {t.hours += h;}
   }
   t.hours = Math.round(t.hours * 100) / 100;
+  t.lossOfPayDays = t.absent + t.unpaidLeave + t.unpaidHalfLeave / 2;
   return t;
 };
 
@@ -283,15 +317,163 @@ export const TOTAL_COLUMNS: { key: keyof AttendanceTotals; label: string; title:
   { key: 'late', label: 'L', title: 'Late' },
   { key: 'halfDay', label: 'HD', title: 'Half days' },
   { key: 'noCheckout', label: 'NC', title: 'No check-out' },
-  { key: 'absent', label: 'A', title: 'Absent' },
-  { key: 'leave', label: 'LV', title: 'Leave' },
-  { key: 'halfLeave', label: '½LV', title: 'Half-day leave' },
+  { key: 'absent', label: 'A', title: 'Absent (loss of pay)' },
+  { key: 'leave', label: 'LV', title: 'Paid leave' },
+  { key: 'halfLeave', label: '½LV', title: 'Paid half-day leave' },
+  { key: 'unpaidLeave', label: 'LOP', title: 'Leave without pay (the month\'s paid leave days were used up)' },
+  { key: 'unpaidHalfLeave', label: '½LOP', title: 'Half-day leave without pay' },
   { key: 'holiday', label: 'H', title: 'Holidays' },
   { key: 'weeklyOff', label: 'WO', title: 'Weekly offs' },
   { key: 'hours', label: 'Hours', title: 'Hours worked' },
   { key: 'outsideOffice', label: 'Away', title: 'Check-ins outside the office' },
   { key: 'noLocation', label: 'No loc', title: 'Check-ins without a location' },
+  { key: 'paidLeaveLeft', label: 'PL left', title: 'Paid leave days left (of the month\'s paid leave days)' },
+  { key: 'lossOfPayDays', label: 'LOP days', title: 'Loss of pay days (absent days and leave without pay; a half day counts half)' },
 ];
+
+/** The totals that are days in halves rather than counts. */
+const DECIMAL_TOTALS: ReadonlySet<string> = new Set(['paidLeaveDays', 'paidLeaveTaken', 'paidLeaveLeft', 'lossOfPayDays']);
+
+/** One total as it reads in a cell: hours as "8h 30m", days in halves as "1.5", counts as they are. */
+export const fmtTotal = (key: keyof AttendanceTotals, totals: AttendanceTotals | null | undefined): string => {
+  const value = totals?.[key];
+  if (key === 'hours') {return fmtHours(value);}
+  if (DECIMAL_TOTALS.has(key)) {return fmtDays(value);}
+  return String(toNumber(value) ?? 0);
+};
+
+/**
+ * "1 of 2 paid leave days used · 1 left", or '' while the server has not sent the month's
+ * paid leave (the fallback totals do not know it).
+ */
+export const paidLeaveBalanceText = (t: Pick<AttendanceTotals, 'paidLeaveDays' | 'paidLeaveTaken' | 'paidLeaveLeft'> | null | undefined): string => {
+  const days = toNumber(t?.paidLeaveDays);
+  if (days === null) {return '';}
+  const taken = toNumber(t?.paidLeaveTaken) ?? 0;
+  const left = toNumber(t?.paidLeaveLeft) ?? Math.max(0, days - taken);
+  return `${fmtDays(taken)} of ${fmtDays(days)} paid leave day${days === 1 ? '' : 's'} used · ${fmtDays(left)} left`;
+};
+
+/* ---------- Finding a status ---------- */
+
+/**
+ * What a list of days or people can be narrowed to: '' for everything, a day status, or a group:
+ * CHECKED_IN (came in, whatever else), LATE (the late flag on any day worked: someone late and
+ * still working reads IN), ON_LEAVE (any leave, paid or not), OUTSIDE, NO_LOCATION and REMOTE
+ * (where the check-in was done from), CORRECTED (times set by hand).
+ */
+export type StatusFilter =
+  | ''
+  | DayStatus
+  | 'CHECKED_IN'
+  | 'ON_LEAVE'
+  | 'OUTSIDE'
+  | 'NO_LOCATION'
+  | 'REMOTE'
+  | 'CORRECTED';
+
+export interface StatusFilterMeta {
+  key: StatusFilter;
+  label: string;
+  st: string;
+}
+
+/** Every filter the screens offer, in the order the chips go. */
+export const STATUS_FILTERS: StatusFilterMeta[] = [
+  { key: 'CHECKED_IN', label: 'Checked in', st: 'confirmed' },
+  { key: 'IN', label: 'Working now', st: 'quote' },
+  { key: 'PRESENT', label: 'Present', st: 'confirmed' },
+  { key: 'LATE', label: 'Late', st: 'potential' },
+  { key: 'HALF_DAY', label: 'Half day', st: 'nego' },
+  { key: 'NO_CHECKOUT', label: 'No check-out', st: 'follow' },
+  { key: 'NOT_IN_YET', label: 'Not in yet', st: 'draft' },
+  { key: 'ABSENT', label: 'Absent', st: 'lost' },
+  { key: 'ON_LEAVE', label: 'On leave', st: 'lead' },
+  { key: 'LEAVE', label: 'Paid leave', st: 'lead' },
+  { key: 'HALF_LEAVE', label: 'Paid half-day leave', st: 'lead' },
+  { key: 'LEAVE_UNPAID', label: 'Leave without pay', st: 'lost' },
+  { key: 'HALF_LEAVE_UNPAID', label: 'Half-day leave without pay', st: 'lost' },
+  { key: 'HOLIDAY', label: 'Holiday', st: 'design' },
+  { key: 'WEEKLY_OFF', label: 'Weekly off', st: 'draft' },
+  { key: 'OUTSIDE', label: 'Outside office', st: 'potential' },
+  { key: 'NO_LOCATION', label: 'No location', st: 'lost' },
+  { key: 'REMOTE', label: 'Remote', st: 'lead' },
+  { key: 'CORRECTED', label: 'Corrected', st: 'draft' },
+];
+
+/** The filters the Today board offers: who is in, who is not, and from where. */
+export const TODAY_FILTERS: StatusFilter[] = [
+  'CHECKED_IN', 'IN', 'PRESENT', 'LATE', 'HALF_DAY', 'NO_CHECKOUT', 'NOT_IN_YET', 'ABSENT',
+  'ON_LEAVE', 'LEAVE_UNPAID', 'HOLIDAY', 'WEEKLY_OFF', 'OUTSIDE', 'NO_LOCATION', 'REMOTE',
+];
+
+/** The filters the register offers: every status a day can have, and the marks on a day. */
+export const REGISTER_FILTERS: StatusFilter[] = [
+  'PRESENT', 'LATE', 'HALF_DAY', 'NO_CHECKOUT', 'ABSENT', 'LEAVE', 'HALF_LEAVE', 'LEAVE_UNPAID',
+  'HALF_LEAVE_UNPAID', 'HOLIDAY', 'WEEKLY_OFF', 'IN', 'NOT_IN_YET', 'OUTSIDE', 'NO_LOCATION', 'REMOTE', 'CORRECTED',
+];
+
+/** What a filter looks at on a day of the register or a row of the Today board. */
+export interface FilterableDay {
+  status?: string | null;
+  late?: boolean | null;
+  checkInAt?: string | null;
+  checkInLocation?: CheckLocation | null;
+  corrected?: boolean | null;
+  /** Works remotely (a Today row); a check-in from a remote worker reads REMOTE anyway. */
+  remote?: boolean | null;
+}
+
+/** Whether a day (or a person's today) is kept by a filter. */
+export const dayMatches = (filter: StatusFilter, d: FilterableDay): boolean => {
+  const s = d.status ?? '';
+  switch (filter) {
+    case '':
+      return true;
+    case 'CHECKED_IN':
+      return !!d.checkInAt || WORKED.has(s);
+    case 'LATE':
+      return WORKED.has(s) && (s === 'LATE' || d.late === true);
+    case 'ON_LEAVE':
+      return ON_LEAVE.has(s);
+    // Where the check-in was done from, as the totals count it (the check-out is not counted).
+    case 'OUTSIDE':
+      return d.checkInLocation?.place === 'OUTSIDE';
+    case 'NO_LOCATION':
+      return d.checkInLocation?.place === 'NONE';
+    case 'REMOTE':
+      return d.remote === true || d.checkInLocation?.place === 'REMOTE';
+    case 'CORRECTED':
+      return d.corrected === true;
+    default:
+      return s === filter;
+  }
+};
+
+export interface StatusChip {
+  key: StatusFilter;
+  label: string;
+  st?: string;
+  count: number;
+}
+
+/**
+ * The chips of a filter row: "All" with everything, then only the filters that would keep
+ * something, each with how many of the days (or people) it keeps.
+ */
+export const statusChips = (days: FilterableDay[], filters: StatusFilter[]): StatusChip[] => {
+  const chips: StatusChip[] = [{ key: '', label: 'All', count: days.length }];
+  for (const f of STATUS_FILTERS) {
+    if (!filters.includes(f.key)) {continue;}
+    const count = days.filter((d) => dayMatches(f.key, d)).length;
+    if (count > 0) {chips.push({ key: f.key, label: f.label, st: f.st, count });}
+  }
+  return chips;
+};
+
+/** The chip for a filter that is on but keeps nothing any more (so it can still be turned off). */
+export const filterLabel = (filter: StatusFilter): string =>
+  STATUS_FILTERS.find((f) => f.key === filter)?.label ?? statusMeta(filter).label ?? filter;
 
 /* ---------- Today board ---------- */
 
@@ -321,7 +503,7 @@ export const countToday = (rows: TodayRow[]): TodayCounts => {
     if (s === 'LATE' || r.late === true) {c.late++;}
     if (s === 'NOT_IN_YET') {c.notIn++;}
     if (s === 'ABSENT') {c.absent++;}
-    if (s === 'LEAVE' || s === 'HALF_LEAVE') {c.onLeave++;}
+    if (ON_LEAVE.has(s)) {c.onLeave++;}
     if (s === 'HOLIDAY' || s === 'WEEKLY_OFF') {c.off++;}
     if (r.checkInLocation?.place === 'OUTSIDE') {c.outside++;}
     if (r.checkInLocation?.place === 'NONE') {c.noLocation++;}
@@ -331,7 +513,7 @@ export const countToday = (rows: TodayRow[]): TodayCounts => {
 
 const TODAY_ORDER: string[] = [
   'IN', 'LATE', 'PRESENT', 'HALF_DAY', 'NO_CHECKOUT',
-  'NOT_IN_YET', 'ABSENT', 'HALF_LEAVE', 'LEAVE', 'HOLIDAY', 'WEEKLY_OFF',
+  'NOT_IN_YET', 'ABSENT', 'HALF_LEAVE', 'LEAVE', 'HALF_LEAVE_UNPAID', 'LEAVE_UNPAID', 'HOLIDAY', 'WEEKLY_OFF',
 ];
 
 /** Who is in first, then who is not in yet, absent, on leave, off; by name within each. */
@@ -377,15 +559,20 @@ export const leaveDays = (start: string, end: string, halfDay: boolean): number 
 
 export const MAX_LEAVE_DAYS = 60;
 export const MAX_LEAVE_DAYS_BACK = 30;
+/** An approver recording someone's leave (an absence that should have been leave) can reach back a year. */
+export const MAX_LEAVE_DAYS_BACK_RECORDED = 365;
 
 /**
  * The checks the server makes on a new request, so the form can say what is wrong before
- * sending. Null when it looks fine.
+ * sending. Null when it looks fine. For leave recorded on someone's behalf, pass how far back it
+ * may reach and whose it is (the clash message names them).
  */
 export const leaveProblem = (
   form: { startDate: string; endDate: string; halfDay: boolean },
   today: string,
   mine: Pick<LeaveRequest, 'startDate' | 'endDate' | 'status'>[] = [],
+  maxBack: number = MAX_LEAVE_DAYS_BACK,
+  whose?: string,
 ): string | null => {
   const { startDate, endDate, halfDay } = form;
   if (!startDate) {return 'Pick the first day of the leave';}
@@ -395,16 +582,32 @@ export const leaveProblem = (
   if (daysInclusive(startDate, endDate) > MAX_LEAVE_DAYS) {
     return `One request can cover at most ${MAX_LEAVE_DAYS} days`;
   }
-  if (daysInclusive(startDate, today) - 1 > MAX_LEAVE_DAYS_BACK) {
-    return `The leave cannot start more than ${MAX_LEAVE_DAYS_BACK} days ago`;
+  if (daysInclusive(startDate, today) - 1 > maxBack) {
+    return `The leave cannot start more than ${maxBack} days ago`;
   }
   const clash = mine.find(
     (r) => (r.status === 'PENDING' || r.status === 'APPROVED') && r.startDate <= endDate && r.endDate >= startDate,
   );
   if (clash) {
-    return `You already asked for leave on ${fmtRange(clash.startDate, clash.endDate)}`;
+    const range = fmtRange(clash.startDate, clash.endDate);
+    return whose ? `${whose} already has leave on ${range}` : `You already asked for leave on ${range}`;
   }
   return null;
+};
+
+/**
+ * How much of a request the month's paid leave pays for, as the server worked it out: "paid",
+ * "without pay", "2 paid, 1 without pay", "no working days" (all of it on days off); '' while
+ * the server has not said (refused and cancelled requests, older answers).
+ */
+export const paidLeaveText = (r: Pick<LeaveRequest, 'paidDays' | 'unpaidDays'>): string => {
+  const paid = toNumber(r.paidDays);
+  const unpaid = toNumber(r.unpaidDays);
+  if (paid === null && unpaid === null) {return '';}
+  if (!paid && !unpaid) {return 'no working days';}
+  if (!unpaid) {return 'paid';}
+  if (!paid) {return 'without pay';}
+  return `${fmtDays(paid)} paid, ${fmtDays(unpaid)} without pay`;
 };
 
 /**
@@ -458,6 +661,24 @@ export const DEFAULT_RULES: AttendanceRules = {
   lateAfterMinutes: 15,
   halfDayHours: 4,
   weeklyOff: ['SUNDAY'],
+  paidLeaveDays: 2,
+};
+
+export const MAX_PAID_LEAVE_DAYS = 31;
+
+/**
+ * What is wrong with a number of paid leave days a month; null when it is fine. Nothing (null,
+ * undefined, '') is fine too: it means the office's number where that is the fallback, so the
+ * forms check for an empty box themselves where one is required.
+ */
+export const paidLeaveProblem = (value: number | string | null | undefined): string | null => {
+  if (value === null || value === undefined || (typeof value === 'string' && value.trim() === '')) {return null;}
+  const n = toNumber(value);
+  if (n === null || n < 0 || n > MAX_PAID_LEAVE_DAYS) {
+    return `Paid leave days a month are between 0 and ${MAX_PAID_LEAVE_DAYS}`;
+  }
+  if (Math.round(n * 2) !== n * 2) {return 'Paid leave is counted in whole or half days (like 2 or 1.5)';}
+  return null;
 };
 
 /** What is wrong with the attendance start date; null when it is fine. Today is the server's. */
@@ -478,7 +699,7 @@ export const rulesProblem = (r: AttendanceRules): string | null => {
     return 'Half-day hours must be a whole number from 1 to 12';
   }
   if (r.weeklyOff.length >= 7) {return 'At least one day of the week must be a working day';}
-  return null;
+  return paidLeaveProblem(r.paidLeaveDays);
 };
 
 /* ---------- Tabs of the page ---------- */
@@ -539,6 +760,38 @@ export const ownHoursText = (
   const away = remote ? 'Remote' : '';
   return [own, away].filter(Boolean).join(' · ');
 };
+
+/** "Off Fri, Sat", "No weekly off" for someone's own days off; '' when they keep the office's. */
+export const ownDaysOffText = (days: DayOfWeekName[] | null | undefined): string => {
+  if (days === null || days === undefined) {return '';}
+  if (days.length === 0) {return 'No weekly off';}
+  return `Off ${days.map((d) => dayOfWeekLabel(d).slice(0, 3)).join(', ')}`;
+};
+
+/** "3 paid leave days a month", "1 paid leave day a month"; '' when they keep the office's number. */
+export const ownPaidLeaveText = (days: number | string | null | undefined): string => {
+  const n = toNumber(days);
+  if (n === null) {return '';}
+  return `${fmtDays(n)} paid leave day${n === 1 ? '' : 's'} a month`;
+};
+
+/** Rules of their own someone has, as a row or a register name carries them. */
+export interface OwnRules {
+  workStart?: string | null;
+  workEnd?: string | null;
+  remote?: boolean | null;
+  ownWeeklyOff?: DayOfWeekName[] | null;
+  ownPaidLeaveDays?: number | string | null;
+}
+
+/**
+ * Everything someone has of their own, joined with " · ": "Own hours 12:00 PM–9:00 PM · Remote ·
+ * Off Fri, Sat · 3 paid leave days a month"; '' for someone on the office rules.
+ */
+export const ownRulesText = (s: OwnRules): string =>
+  [ownHoursText(s.workStart, s.workEnd, s.remote), ownDaysOffText(s.ownWeeklyOff), ownPaidLeaveText(s.ownPaidLeaveDays)]
+    .filter(Boolean)
+    .join(' · ');
 
 /* ---------- 12-hour time picking ---------- */
 

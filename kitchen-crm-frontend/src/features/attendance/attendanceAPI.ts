@@ -21,6 +21,7 @@ import type {
   CorrectRecordBody,
   StaffHours,
   StaffHoursBody,
+  StaffPick,
 } from './types';
 
 const unwrap = <T,>(fallback: string) => (r: ApiResponse<T>): T => {
@@ -30,15 +31,17 @@ const unwrap = <T,>(fallback: string) => (r: ApiResponse<T>): T => {
 
 // The tag is added here rather than in baseApi so the whole module lives in this folder.
 // Tags: ME = the signed-in person's own day, month and requests; BOARD = the Today board and the
-// register; LEAVE = the requests list; SETTINGS = rules and holidays. A check-in changes the
-// person's own day and the board; a correction, a decision or a rule change can change anybody's
-// day, so those refresh everything.
+// register; LEAVE = the requests list; SETTINGS = rules and holidays; STAFF_HOURS = each person's
+// own rules; STAFF = the list of active staff. A check-in changes the person's own day and the
+// board; a correction, a decision or a rule change can change anybody's day, so those refresh
+// everything.
 const api = baseApi.enhanceEndpoints({ addTagTypes: ['Attendance'] });
 const ME = { type: 'Attendance', id: 'ME' } as const;
 const BOARD = { type: 'Attendance', id: 'BOARD' } as const;
 const LEAVE = { type: 'Attendance', id: 'LEAVE' } as const;
 const SETTINGS = { type: 'Attendance', id: 'SETTINGS' } as const;
 const STAFF_HOURS = { type: 'Attendance', id: 'STAFF_HOURS' } as const;
+const STAFF = { type: 'Attendance', id: 'STAFF' } as const;
 
 export const attendanceAPI = api.injectEndpoints({
   endpoints: (builder) => ({
@@ -126,6 +129,21 @@ export const attendanceAPI = api.injectEndpoints({
       transformResponse: unwrap<LeaveRequest>('Could not save the decision'),
       invalidatesTags: [LEAVE, ME, BOARD],
     }),
+    /**
+     * An approver records leave for someone else (approved at once, up to a year back): an absence
+     * that should have been leave, or leave the person could not ask for themselves.
+     */
+    recordLeave: builder.mutation<LeaveRequest, AskLeaveBody>({
+      query: (body) => ({ url: '/attendance/leave/record', method: 'POST', body }),
+      transformResponse: unwrap<LeaveRequest>('Could not record the leave'),
+      invalidatesTags: [LEAVE, ME, BOARD],
+    }),
+    /** The active staff whose leave can be recorded. */
+    getLeaveStaff: builder.query<StaffPick[], void>({
+      query: () => '/attendance/leave/staff',
+      transformResponse: (r: ApiResponse<StaffPick[]>) => unwrap<StaffPick[]>('Failed to load the staff list')(r) ?? [],
+      providesTags: [STAFF],
+    }),
 
     getAttendanceSettings: builder.query<AttendanceSettings, void>({
       query: () => '/attendance/settings',
@@ -152,7 +170,7 @@ export const attendanceAPI = api.injectEndpoints({
     saveStaffHours: builder.mutation<StaffHours[], StaffHoursBody>({
       query: (body) => ({ url: '/attendance/staff-hours', method: 'PUT', body }),
       transformResponse: (r: ApiResponse<StaffHours[]>) => unwrap<StaffHours[]>('Could not save the hours')(r) ?? [],
-      // Someone's own hours change whether they are late, not in yet or absent, everywhere.
+      // Someone's own rules change whether they are late, absent, off or on paid leave, everywhere.
       invalidatesTags: [STAFF_HOURS, ME, BOARD],
     }),
     // Both answer with the whole settings (rules, start date and the holiday list as it now stands).
@@ -184,6 +202,8 @@ export const {
   useCancelLeaveMutation,
   useGetLeaveRequestsQuery,
   useDecideLeaveMutation,
+  useRecordLeaveMutation,
+  useGetLeaveStaffQuery,
   useGetAttendanceSettingsQuery,
   useSaveAttendanceRulesMutation,
   useSaveOfficeLocationMutation,

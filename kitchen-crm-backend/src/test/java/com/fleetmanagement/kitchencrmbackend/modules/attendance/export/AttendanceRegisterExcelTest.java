@@ -75,4 +75,95 @@ class AttendanceRegisterExcelTest {
         s.setActive(false);
         assertEquals("Jumaila (inactive) (Own hours 12:00 PM–9:00 PM · Remote)", AttendanceRegisterExcel.staffLabel(s));
     }
+
+    @Test
+    void theNameCarriesOwnDaysOffAndPaidLeave() {
+        RegisterDto.Staff s = new RegisterDto.Staff();
+        s.setName("Jumaila");
+        s.setRemote(true);
+        s.setOwnWeeklyOff(java.util.List.of("FRIDAY", "SATURDAY"));
+        s.setOwnPaidLeaveDays(new java.math.BigDecimal("3.0"));
+        assertEquals("Jumaila (Remote · Off Fri, Sat · 3 paid leave days a month)", AttendanceRegisterExcel.staffLabel(s));
+        s.setRemote(false);
+        s.setOwnWeeklyOff(java.util.List.of());
+        s.setOwnPaidLeaveDays(new java.math.BigDecimal("1"));
+        assertEquals("Jumaila (No weekly off · 1 paid leave day a month)", AttendanceRegisterExcel.staffLabel(s));
+        s.setOwnWeeklyOff(null);
+        s.setOwnPaidLeaveDays(new java.math.BigDecimal("1.5"));
+        assertEquals("Jumaila (1.5 paid leave days a month)", AttendanceRegisterExcel.staffLabel(s));
+    }
+
+    @Test
+    void theWholeFileCarriesLeaveWithoutPayAndAddresses() throws Exception {
+        RegisterDto register = new RegisterDto();
+        register.setMonth("2026-12");
+        register.setToday(java.time.LocalDate.of(2026, 12, 10));
+        for (java.time.LocalDate d = java.time.LocalDate.of(2026, 12, 1); d.getMonthValue() == 12; d = d.plusDays(1)) {
+            register.getDays().add(d);
+        }
+        RegisterDto.Staff s = new RegisterDto.Staff();
+        s.setName("Asha");
+        s.setActive(true);
+        com.fleetmanagement.kitchencrmbackend.modules.attendance.dto.AttendanceTotalsDto t =
+                new com.fleetmanagement.kitchencrmbackend.modules.attendance.dto.AttendanceTotalsDto();
+        t.setLeave(2);
+        t.setUnpaidLeave(1);
+        t.setAbsent(1);
+        t.setPaidLeaveDays(new java.math.BigDecimal("2"));
+        t.setPaidLeaveLeft(java.math.BigDecimal.ZERO);
+        t.setLossOfPayDays(new java.math.BigDecimal("2"));
+        s.setTotals(t);
+        for (java.time.LocalDate d : register.getDays()) {
+            com.fleetmanagement.kitchencrmbackend.modules.attendance.dto.AttendanceDayDto day =
+                    new com.fleetmanagement.kitchencrmbackend.modules.attendance.dto.AttendanceDayDto();
+            day.setDate(d);
+            String status = d.getDayOfMonth() == 3 ? "LEAVE_UNPAID" : d.getDayOfMonth() == 4 ? "PRESENT"
+                    : d.isAfter(register.getToday()) ? "FUTURE" : "LEAVE";
+            day.setStatus(status);
+            day.setCode(com.fleetmanagement.kitchencrmbackend.modules.attendance.rules.DayStatus.valueOf(status).code());
+            if (d.getDayOfMonth() == 4) {
+                day.setCheckInAt("09:40");
+                LocationDto in = new LocationDto();
+                in.setPlace("OUTSIDE");
+                in.setLatitude(9.9312);
+                in.setLongitude(76.2673);
+                in.setDistanceMeters(2400);
+                in.setAddress("MG Road, Ernakulam, Kochi, Kerala, India");
+                day.setCheckInLocation(in);
+            }
+            s.getDays().add(day);
+        }
+        register.getStaff().add(s);
+        byte[] file = AttendanceRegisterExcel.build(register);
+        try (XSSFWorkbook wb = new XSSFWorkbook(new java.io.ByteArrayInputStream(file))) {
+            org.apache.poi.ss.usermodel.Sheet reg = wb.getSheet("Register");
+            // the 3rd of the month is the 3rd day column after Staff and Type
+            assertEquals("LOP", reg.getRow(2).getCell(2 + 2).getStringCellValue());
+            assertEquals("LV", reg.getRow(2).getCell(2 + 0).getStringCellValue());
+            // the totals: Present, Half day, Late, No check-out, Absent, Paid leave, Paid half leave, LOP, ...
+            int totalsAt = 2 + register.getDays().size();
+            assertEquals("Leave without pay", reg.getRow(0).getCell(totalsAt + 7).getStringCellValue());
+            assertEquals(1, (int) reg.getRow(2).getCell(totalsAt + 7).getNumericCellValue());
+            assertEquals("Loss of pay days", reg.getRow(0).getCell(totalsAt + 16).getStringCellValue());
+            assertEquals(2.0, reg.getRow(2).getCell(totalsAt + 16).getNumericCellValue(), 1e-9);
+            String legend = "";
+            for (Row row : reg) {
+                if (row.getCell(0) != null && row.getCell(0).getCellType() == CellType.STRING) {
+                    legend += row.getCell(0).getStringCellValue() + "|";
+                }
+            }
+            assertEquals(true, legend.contains("LOP|") && legend.contains("½LOP|"));
+            org.apache.poi.ss.usermodel.Sheet times = wb.getSheet("Times");
+            assertEquals("Check-in address", times.getRow(0).getCell(14).getStringCellValue());
+            Row fourth = null;
+            for (Row row : times) {
+                if (row.getCell(1) != null && "04-12-2026".equals(row.getCell(1).getStringCellValue())) {
+                    fourth = row;
+                }
+            }
+            assertEquals("Outside office (2.4 km away)", fourth.getCell(13).getStringCellValue());
+            assertEquals("MG Road, Ernakulam, Kochi, Kerala, India", fourth.getCell(14).getStringCellValue());
+            assertEquals("https://www.google.com/maps?q=9.931200,76.267300", fourth.getCell(15).getHyperlink().getAddress());
+        }
+    }
 }

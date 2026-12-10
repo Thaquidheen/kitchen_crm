@@ -24,6 +24,13 @@ public class LeaveRequestDto {
     private BigDecimal days;
     /** The same without weekly offs and holidays: what the leave takes from working days. */
     private BigDecimal workingDays;
+    /**
+     * Of those working days, how many are paid and how many are without pay, by the month's paid leave
+     * days and the person's other approved leave in date order. For a waiting request: what they would
+     * be if it were approved now. Null for a refused or cancelled request.
+     */
+    private BigDecimal paidDays;
+    private BigDecimal unpaidDays;
     private String reason;
     /** PENDING | APPROVED | REFUSED | CANCELLED */
     private String status;

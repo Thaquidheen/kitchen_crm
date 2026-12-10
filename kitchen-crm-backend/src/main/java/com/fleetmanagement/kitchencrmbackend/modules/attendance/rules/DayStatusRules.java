@@ -22,8 +22,11 @@ import java.time.temporal.ChronoUnit;
  *   <li>Before the person counts (their account was created, or attendance started, whichever is
  *       later): BEFORE_START (a dash), never absent. After the last day of someone made inactive:
  *       AFTER_END (a dash too), never absent.</li>
- *   <li>Approved leave covering the day: LEAVE, or HALF_LEAVE for a half day.</li>
- *   <li>A holiday: HOLIDAY; the office's weekly off: WEEKLY_OFF.</li>
+ *   <li>A holiday: HOLIDAY; a weekly off (the office's, or the person's own): WEEKLY_OFF. Approved
+ *       leave over such a day is not leave: nobody spends leave on a day off.</li>
+ *   <li>Approved leave covering the day: LEAVE, or HALF_LEAVE for a half day. Whether it is paid or
+ *       loss of pay (LEAVE_UNPAID, HALF_LEAVE_UNPAID) depends on the month so far, and is settled
+ *       after this by {@link PaidLeaveLedger}.</li>
  *   <li>Today before office end: NOT_IN_YET. Any other day (a past working day, or today after
  *       office end): ABSENT.</li>
  * </ol>
@@ -108,17 +111,18 @@ public final class DayStatusRules {
         if (lastDay != null && date.isAfter(lastDay)) {
             return new Day(DayStatus.AFTER_END, false, null);
         }
-        if (leave == LeaveCover.FULL_DAY) {
-            return new Day(DayStatus.LEAVE, false, null);
-        }
-        if (leave == LeaveCover.HALF_DAY) {
-            return new Day(DayStatus.HALF_LEAVE, false, null);
-        }
+        // A day off is a day off, leave or no leave: leave is only spent on working days.
         if (holiday) {
             return new Day(DayStatus.HOLIDAY, false, null);
         }
         if (rules.isWeeklyOff(date.getDayOfWeek())) {
             return new Day(DayStatus.WEEKLY_OFF, false, null);
+        }
+        if (leave == LeaveCover.FULL_DAY) {
+            return new Day(DayStatus.LEAVE, false, null);
+        }
+        if (leave == LeaveCover.HALF_DAY) {
+            return new Day(DayStatus.HALF_LEAVE, false, null);
         }
         if (date.equals(today) && now.toLocalTime().isBefore(rules.officeEnd())) {
             return new Day(DayStatus.NOT_IN_YET, false, null);

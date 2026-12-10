@@ -69,6 +69,13 @@ public class AttendanceRecord {
     @Column(name = "check_out_location_issue")
     private String checkOutLocationIssue;
 
+    /** Where the check-in was done, in words ("MG Road, Kochi, India"), looked up from the position (V170). */
+    @Column(name = "check_in_place")
+    private String checkInPlace;
+
+    @Column(name = "check_out_place")
+    private String checkOutPlace;
+
     @Column(name = "corrected_by_user_id")
     private Long correctedByUserId;
 

@@ -14,9 +14,9 @@ import java.time.LocalDateTime;
 @NoArgsConstructor
 public class AttendanceDayDto {
     private LocalDate date;
-    /** A DayStatus name: FUTURE, BEFORE_START, AFTER_END, IN, PRESENT, LATE, HALF_DAY, NO_CHECKOUT, LEAVE, HALF_LEAVE, HOLIDAY, WEEKLY_OFF, NOT_IN_YET, ABSENT */
+    /** A DayStatus name: FUTURE, BEFORE_START, AFTER_END, IN, PRESENT, LATE, HALF_DAY, NO_CHECKOUT, LEAVE, HALF_LEAVE, LEAVE_UNPAID, HALF_LEAVE_UNPAID, HOLIDAY, WEEKLY_OFF, NOT_IN_YET, ABSENT */
     private String status;
-    /** The register's short code: P, L, HD, NC, IN, A, LV, ½LV, H, WO, a dash before the person counts (BEFORE_START) or after they left (AFTER_END), blank otherwise. */
+    /** The register's short code: P, L, HD, NC, IN, A, LV, ½LV, LOP, ½LOP, H, WO, a dash before the person counts (BEFORE_START) or after they left (AFTER_END), blank otherwise. */
     private String code;
     /** Checked in after office start + grace, whatever the status says (a late half day is HALF_DAY). */
     private Boolean late;

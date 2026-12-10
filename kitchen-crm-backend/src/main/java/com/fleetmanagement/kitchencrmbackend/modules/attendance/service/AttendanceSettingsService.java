@@ -19,6 +19,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.math.BigDecimal;
 import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -50,6 +51,7 @@ public class AttendanceSettingsService {
     static final String OFFICE_LAT = "attendance.office_lat";
     static final String OFFICE_LNG = "attendance.office_lng";
     static final String OFFICE_RADIUS = "attendance.office_radius_m";
+    static final String PAID_LEAVE_DAYS = "attendance.paid_leave_days";
 
     /** Accepts 9:30 as well as 09:30; always written back as 09:30. */
     static final DateTimeFormatter TIME_IN = DateTimeFormatter.ofPattern("H:mm");
@@ -84,7 +86,8 @@ public class AttendanceSettingsService {
         int half = number(systemSettingService.getSettingValue(HALF_DAY_HOURS, null), d.halfDayHours(), 1, 12);
         String offText = systemSettingService.getSettingValue(WEEKLY_OFF, null);
         Set<DayOfWeek> off = offText == null ? d.weeklyOff() : days(offText);
-        return new AttendanceRules(start, end, late, half, off);
+        BigDecimal paidLeave = paidLeave(systemSettingService.getSettingValue(PAID_LEAVE_DAYS, null), d.paidLeaveDays());
+        return new AttendanceRules(start, end, late, half, off, paidLeave);
     }
 
     /**
@@ -143,6 +146,7 @@ public class AttendanceSettingsService {
         dto.setLateAfterMinutes(r.lateAfterMinutes());
         dto.setHalfDayHours(r.halfDayHours());
         dto.setWeeklyOff(r.weeklyOff().stream().map(DayOfWeek::name).collect(Collectors.toList()));
+        dto.setPaidLeaveDays(r.paidLeaveDays());
         Office office = officeLocation();
         if (office != null) {
             dto.setOfficeLatitude(office.latitude());
@@ -197,6 +201,11 @@ public class AttendanceSettingsService {
         if (off.size() == 7) {
             return ApiResponse.error("At least one day of the week has to be a working day");
         }
+        // Left out keeps the paid leave days as they are (an older screen).
+        BigDecimal paidLeave = body.getPaidLeaveDays();
+        if (paidLeave != null && paidLeaveProblem(paidLeave) != null) {
+            return ApiResponse.error(paidLeaveProblem(paidLeave));
+        }
         // Empty keeps the start as it is; a date has to be one that has come.
         LocalDate attendanceStart = null;
         String startText = body.getStartDate();
@@ -216,6 +225,10 @@ public class AttendanceSettingsService {
         // Empty means "no weekly off" and is stored as such, so it does not fall back to Sunday.
         put(WEEKLY_OFF, off.stream().map(DayOfWeek::name).collect(Collectors.joining(",")),
                 "Attendance: days the office is closed every week (comma list)");
+        if (paidLeave != null) {
+            put(PAID_LEAVE_DAYS, plain(paidLeave),
+                    "Attendance: paid leave days a month for everyone without their own number (whole or half days)");
+        }
         // The form always sends the date it shows. While none was chosen that is the automatic one
         // (the first check-in, or today): stored as it stands it would stop following the first
         // check-in, so only a date the administrator actually changed, or one already chosen, is kept.
@@ -337,6 +350,39 @@ public class AttendanceSettingsService {
         }
     }
 
+    /**
+     * What is wrong with a number of paid leave days a month, or null when it will do: 0 to 31, in
+     * whole or half days. Shared with a staff member's own number.
+     */
+    static String paidLeaveProblem(BigDecimal days) {
+        if (days == null || days.signum() < 0 || days.compareTo(new BigDecimal("31")) > 0) {
+            return "Paid leave days a month are between 0 and 31";
+        }
+        if (days.multiply(new BigDecimal("2")).stripTrailingZeros().scale() > 0) {
+            return "Paid leave is counted in whole or half days (like 2 or 1.5)";
+        }
+        return null;
+    }
+
+    /** "2", "1.5": no trailing zeros, no exponent. */
+    static String plain(BigDecimal days) {
+        BigDecimal d = days.stripTrailingZeros();
+        return d.scale() < 0 ? d.setScale(0).toPlainString() : d.toPlainString();
+    }
+
+    /** A stored number of paid leave days, or the fallback when unset or not one (edited by hand). */
+    static BigDecimal paidLeave(String stored, BigDecimal fallback) {
+        if (stored == null || stored.isBlank()) {
+            return fallback;
+        }
+        try {
+            BigDecimal d = new BigDecimal(stored.trim());
+            return paidLeaveProblem(d) == null ? d : fallback;
+        } catch (NumberFormatException e) {
+            return fallback;
+        }
+    }
+
     /** A stored number with decimals, or null when unset, empty or not a number. */
     private static Double decimal(String stored) {
         if (stored == null || stored.isBlank()) {
@@ -368,6 +414,12 @@ public class AttendanceSettingsService {
 
     /** "SATURDAY,SUNDAY" -> those days; unknown words are skipped. Empty text is no weekly off. */
     private static Set<DayOfWeek> days(String text) {
+        Set<DayOfWeek> out = parseDays(text);
+        return out.size() == 7 ? AttendanceRules.DEFAULTS.weeklyOff() : out;
+    }
+
+    /** "SATURDAY,SUNDAY" -> those days, as stored; unknown words are skipped, "" is none. */
+    static Set<DayOfWeek> parseDays(String text) {
         Set<DayOfWeek> out = EnumSet.noneOf(DayOfWeek.class);
         for (String part : text.split(",")) {
             DayOfWeek d = dayOfWeek(part);
@@ -375,10 +427,10 @@ public class AttendanceSettingsService {
                 out.add(d);
             }
         }
-        return out.size() == 7 ? AttendanceRules.DEFAULTS.weeklyOff() : out;
+        return out;
     }
 
-    private static DayOfWeek dayOfWeek(String text) {
+    static DayOfWeek dayOfWeek(String text) {
         if (text == null || text.isBlank()) {
             return null;
         }

@@ -4,6 +4,7 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
 
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
@@ -40,6 +41,10 @@ public class RegisterDto {
         private String workEnd;
         /** Works away from the office. */
         private Boolean remote;
+        /** Their own days off (DayOfWeek names, may be empty); null when they keep the office's. */
+        private List<String> ownWeeklyOff;
+        /** Their own paid leave days a month; null when they keep the office's. */
+        private BigDecimal ownPaidLeaveDays;
         private List<AttendanceDayDto> days = new ArrayList<>();
         private AttendanceTotalsDto totals;
     }

@@ -5,6 +5,7 @@ import lombok.NoArgsConstructor;
 import lombok.Setter;
 
 import java.math.BigDecimal;
+import java.util.List;
 
 /** One staff member on the Today board. */
 @Getter
@@ -31,4 +32,8 @@ public class TodayBoardRowDto {
     private String workEnd;
     /** Works away from the office. */
     private Boolean remote;
+    /** Their own days off (DayOfWeek names, may be empty); null when they keep the office's. */
+    private List<String> ownWeeklyOff;
+    /** Their own paid leave days a month; null when they keep the office's. */
+    private BigDecimal ownPaidLeaveDays;
 }

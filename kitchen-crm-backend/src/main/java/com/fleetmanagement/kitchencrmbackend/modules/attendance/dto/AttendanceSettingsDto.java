@@ -4,6 +4,7 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
 
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
 
@@ -20,6 +21,8 @@ public class AttendanceSettingsDto {
     private Integer halfDayHours;
     /** DayOfWeek names in week order, e.g. ["SUNDAY"]; empty when the office opens every day. */
     private List<String> weeklyOff;
+    /** Paid leave days a month for everyone without their own number (whole or half days; 2 unless changed). */
+    private BigDecimal paidLeaveDays;
     /** Days before this are not counted for anybody (yyyy-MM-dd). Always set: see startDateSet. */
     private LocalDate startDate;
     /** True when the administrator chose the start date; false when it follows the first check-in. */

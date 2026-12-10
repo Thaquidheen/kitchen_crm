@@ -37,6 +37,11 @@ class AttendanceRulesInterceptorTest {
         assertEquals(Permission.ATTENDANCE_APPROVE_LEAVE, PermissionInterceptor.needed("PUT", BASE + "/leave/7/decide"));
         // an id Spring would also read as 7 is caught by the same one-segment rule
         assertEquals(Permission.ATTENDANCE_APPROVE_LEAVE, PermissionInterceptor.needed("PUT", BASE + "/leave/0x7/decide"));
+        // recording leave for someone, and the list of staff it can be recorded for
+        assertEquals(Permission.ATTENDANCE_APPROVE_LEAVE, PermissionInterceptor.needed("POST", BASE + "/leave/record"));
+        assertEquals(Permission.ATTENDANCE_APPROVE_LEAVE, PermissionInterceptor.needed("GET", BASE + "/leave/staff"));
+        // but asking for one's own leave stays with the person
+        assertEquals(Permission.ATTENDANCE_LEAVE, PermissionInterceptor.needed("POST", BASE + "/leave"));
     }
 
     @Test
@@ -59,5 +64,7 @@ class AttendanceRulesInterceptorTest {
         assertEquals(Permission.ATTENDANCE_REGISTER, PermissionInterceptor.needed("PUT", BASE + "/settings/office-location/x"));
         assertEquals(Permission.ATTENDANCE_REGISTER, PermissionInterceptor.needed("PUT", BASE + "/staff-hours/5"));
         assertEquals(Permission.ATTENDANCE_REGISTER, PermissionInterceptor.needed("GET", BASE + "/staff-hours/x"));
+        assertEquals(Permission.ATTENDANCE_REGISTER, PermissionInterceptor.needed("PUT", BASE + "/leave/record"));
+        assertEquals(Permission.ATTENDANCE_REGISTER, PermissionInterceptor.needed("GET", BASE + "/leave/staff/5"));
     }
 }
