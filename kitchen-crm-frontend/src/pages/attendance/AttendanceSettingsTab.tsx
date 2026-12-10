@@ -576,6 +576,8 @@ function StaffHoursRow({ row, settings }: { row: StaffHours; settings: Attendanc
               onClick={() => {
                 setEditing(false);
                 setOwn(hasOwn);
+                setStart(toHHmm(row.workStart) || toHHmm(settings.officeStart) || DEFAULT_RULES.officeStart);
+                setEnd(toHHmm(row.workEnd) || toHHmm(settings.officeEnd) || DEFAULT_RULES.officeEnd);
                 setRemote(!!row.remote);
               }}
               disabled={saving}

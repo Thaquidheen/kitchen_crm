@@ -111,15 +111,14 @@ class AttendanceLocationTest {
     // ---------------------------------------------------------------- remote
 
     @Test
-    void aRemoteCheckInFarAwayIsRemoteWithoutADistanceAndIsNotCounted() {
+    void aRemoteCheckInIsRemoteAndIsNotCounted() {
         AttendanceRecord r = record();
-        r.setCheckInLat(new BigDecimal("24.453900"));
-        r.setCheckInLng(new BigDecimal("54.377300"));
-        r.setCheckInAccuracyM(20);
-        LocationDto l = AttendanceService.checkInLocation(r, OFFICE, true);
+        r.setCheckInLocationIssue("REMOTE");
+        LocationDto l = AttendanceService.checkInLocation(r, OFFICE);
         assertEquals("REMOTE", l.getPlace());
-        assertEquals(24.4539, l.getLatitude());
+        assertNull(l.getLatitude());
         assertNull(l.getDistanceMeters());
+        assertNull(l.getIssue());
         AttendanceTotalsDto t = new AttendanceTotalsDto();
         AttendanceService.countPlace(t, l);
         assertEquals(0, t.getOutsideOffice());
@@ -127,16 +126,13 @@ class AttendanceLocationTest {
     }
 
     @Test
-    void aRemoteCheckInWithoutALocationIsRemoteNotNoLocation() {
+    void anOrdinaryCheckInWithoutALocationIsStillNoLocation() {
         AttendanceRecord r = record();
         r.setCheckInLocationIssue("NOT_SENT");
-        LocationDto l = AttendanceService.checkInLocation(r, OFFICE, true);
-        assertEquals("REMOTE", l.getPlace());
-        assertNull(l.getLatitude());
+        LocationDto l = AttendanceService.checkInLocation(r, OFFICE);
+        assertEquals("NONE", l.getPlace());
         AttendanceTotalsDto t = new AttendanceTotalsDto();
         AttendanceService.countPlace(t, l);
-        assertEquals(0, t.getNoLocation());
-        // The same check-in of someone not remote is "no location".
-        assertEquals("NONE", AttendanceService.checkInLocation(r, OFFICE, false).getPlace());
+        assertEquals(1, t.getNoLocation());
     }
 }

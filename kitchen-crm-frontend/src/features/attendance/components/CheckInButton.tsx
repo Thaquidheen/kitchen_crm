@@ -32,7 +32,7 @@ export const CheckInButton: React.FC = () => {
   const isSuperAdmin = useIsSuperAdmin();
   const { can, ready } = usePermissions();
   const allowed = !isSuperAdmin && ready && can('attendance.mark');
-  const { data: today } = useGetMyTodayQuery(undefined, {
+  const { data: today, refetch } = useGetMyTodayQuery(undefined, {
     skip: !allowed,
     pollingInterval: FIVE_MINUTES,
     refetchOnFocus: true,
@@ -80,8 +80,12 @@ export const CheckInButton: React.FC = () => {
    */
   const locateThen = async (action: 'in' | 'out') => {
     if (today.remote) {
-      await send(action, {});
-      return;
+      // The flag may have been turned off since the screen last asked: ask again before skipping GPS.
+      const fresh = await refetch();
+      if (fresh.data?.remote ?? today.remote) {
+        await send(action, {});
+        return;
+      }
     }
     setLocating(action);
     const fix = await getPhoneLocation();
@@ -175,7 +179,9 @@ export const CheckInButton: React.FC = () => {
               ? `You checked out at ${fmtClock(today.checkOutAt)}. Check out again now? The later time counts.`
               : `Checked in at ${fmtClock(today.checkInAt)}. Check out now? The time is taken from the office clock.`}
           </p>
-          <p className="text-[12px] text-text-500 mb-3">Your phone's location is taken with the check-out.</p>
+          {!today.remote && (
+            <p className="text-[12px] text-text-500 mb-3">Your phone's location is taken with the check-out.</p>
+          )}
           <TextArea
             label="Note (optional)"
             rows={2}

@@ -114,9 +114,9 @@ public final class AttendanceRegisterExcel {
         for (RegisterDto.Staff s : register.getStaff()) {
             Row row = sheet.createRow(r++);
             String name = s.getName() == null ? "" : s.getName();
-            String hours = hoursText(s.getWorkStart(), s.getWorkEnd(), s.getRemote());
+            String ownHours = hoursText(s.getWorkStart(), s.getWorkEnd(), s.getRemote());
             String label = Boolean.FALSE.equals(s.getActive()) ? name + " (inactive)" : name;
-            row.createCell(0).setCellValue(hours.isEmpty() ? label : label + " (" + hours + ")");
+            row.createCell(0).setCellValue(ownHours.isEmpty() ? label : label + " (" + ownHours + ")");
             row.createCell(1).setCellValue(s.getStaffTypeLabel() == null ? "" : s.getStaffTypeLabel());
             for (int i = 0; i < s.getDays().size(); i++) {
                 AttendanceDayDto day = s.getDays().get(i);

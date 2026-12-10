@@ -140,8 +140,8 @@ public class AttendanceService {
         dto.setCheckInAt(hhmm(checkIn(rec)));
         dto.setCheckOutAt(hhmm(checkOut(rec)));
         Office office = settingsService.officeLocation();
-        dto.setCheckInLocation(checkInLocation(rec, office, own.remote()));
-        dto.setCheckOutLocation(checkOutLocation(rec, office, own.remote()));
+        dto.setCheckInLocation(checkInLocation(rec, office));
+        dto.setCheckOutLocation(checkOutLocation(rec, office));
         boolean in = checkIn(rec) != null;
         if (in) {
             LocalDateTime until = checkOut(rec) != null ? checkOut(rec) : now;
@@ -169,8 +169,9 @@ public class AttendanceService {
         if (cleanNote != null && cleanNote.length() > NOTE_MAX) {
             return ApiResponse.error("A note is at most " + NOTE_MAX + " characters");
         }
-        // Never refused for its location: without one the reason is kept instead.
-        Fix fix = fix(body);
+        // Never refused for its location: without one the reason is kept instead. Someone who works
+        // remotely is not asked; that they were remote is kept on the check-in itself.
+        Fix fix = staffHours.of(person.id()).remote() ? LocationRules.remote() : fix(body);
         LocalDateTime now = now();
         LocalDate today = now.toLocalDate();
         AttendanceRecord rec = recordRepository.findByUserIdAndWorkDate(person.id(), today).orElse(null);
@@ -216,8 +217,8 @@ public class AttendanceService {
         if (cleanNote != null && cleanNote.length() > NOTE_MAX) {
             return ApiResponse.error("A note is at most " + NOTE_MAX + " characters");
         }
-        // Never refused for its location: without one the reason is kept instead.
-        Fix fix = fix(body);
+        // Never refused for its location: without one the reason is kept instead. Remote: see checkIn.
+        Fix fix = staffHours.of(person.id()).remote() ? LocationRules.remote() : fix(body);
         LocalDateTime now = now();
         AttendanceRecord rec = recordRepository.findByUserIdAndWorkDate(person.id(), now.toLocalDate()).orElse(null);
         if (rec == null || rec.getCheckInAt() == null) {
@@ -316,8 +317,8 @@ public class AttendanceService {
                 checkedIn.put(row, checkIn(rec));
             }
             row.setLeave(summary(leave));
-            row.setCheckInLocation(checkInLocation(rec, data.office, own.remote()));
-            row.setCheckOutLocation(checkOutLocation(rec, data.office, own.remote()));
+            row.setCheckInLocation(checkInLocation(rec, data.office));
+            row.setCheckOutLocation(checkOutLocation(rec, data.office));
             row.setWorkStart(own.hasOwnHours() ? own.start().format(HH_MM) : null);
             row.setWorkEnd(own.hasOwnHours() ? own.end().format(HH_MM) : null);
             row.setRemote(own.remote());
@@ -609,7 +610,6 @@ public class AttendanceService {
         String holiday = data.holidays.get(date);
         Day day = DayStatusRules.evaluate(date, data.now, DayStatusRules.startOf(p.since(), data.start),
                 data.lastDay(p), checkIn(rec), checkOut(rec), cover(leave), holiday != null, data.rulesFor(p.id()));
-        boolean remote = data.hoursOf(p.id()).remote();
         AttendanceDayDto dto = new AttendanceDayDto();
         dto.setDate(date);
         dto.setStatus(day.status().name());
@@ -624,8 +624,8 @@ public class AttendanceService {
             dto.setCheckOutAt(hhmm(rec.getCheckOutAt()));
             dto.setCheckInNote(rec.getCheckInNote());
             dto.setCheckOutNote(rec.getCheckOutNote());
-            dto.setCheckInLocation(checkInLocation(rec, data.office, remote));
-            dto.setCheckOutLocation(checkOutLocation(rec, data.office, remote));
+            dto.setCheckInLocation(checkInLocation(rec, data.office));
+            dto.setCheckOutLocation(checkOutLocation(rec, data.office));
             dto.setCorrected(rec.getCorrectedAt() != null);
             dto.setCorrectedByName(rec.getCorrectedByName());
             dto.setCorrectedAt(rec.getCorrectedAt());
@@ -679,54 +679,41 @@ public class AttendanceService {
 
     /** Where the day's check-in was done from; null without a check-in or with nothing to say. */
     static LocationDto checkInLocation(AttendanceRecord rec, Office office) {
-        return checkInLocation(rec, office, false);
-    }
-
-    /** As above; for someone who works remotely the place is REMOTE. */
-    static LocationDto checkInLocation(AttendanceRecord rec, Office office, boolean remote) {
         if (checkIn(rec) == null) {
             return null;
         }
         return location(rec.getCheckInLat(), rec.getCheckInLng(), rec.getCheckInAccuracyM(),
-                rec.getCheckInLocationIssue(), office, remote);
+                rec.getCheckInLocationIssue(), office);
     }
 
     /** Where the day's last check-out was done from; null without a check-out or with nothing to say. */
     static LocationDto checkOutLocation(AttendanceRecord rec, Office office) {
-        return checkOutLocation(rec, office, false);
-    }
-
-    /** As above; for someone who works remotely the place is REMOTE. */
-    static LocationDto checkOutLocation(AttendanceRecord rec, Office office, boolean remote) {
         if (checkOut(rec) == null) {
             return null;
         }
         return location(rec.getCheckOutLat(), rec.getCheckOutLng(), rec.getCheckOutAccuracyM(),
-                rec.getCheckOutLocationIssue(), office, remote);
+                rec.getCheckOutLocationIssue(), office);
     }
 
     static LocationDto location(BigDecimal lat, BigDecimal lng, Integer accuracy, String issue, Office office) {
-        return location(lat, lng, accuracy, issue, office, false);
-    }
-
-    static LocationDto location(BigDecimal lat, BigDecimal lng, Integer accuracy, String issue, Office office,
-                                boolean remote) {
-        Place place = LocationRules.place(lat, lng, accuracy, issue, office, remote);
+        Place place = LocationRules.place(lat, lng, accuracy, issue, office);
         if (place == null) {
             return null;
         }
         LocationDto dto = new LocationDto();
         dto.setPlace(place.name());
-        if (lat == null || lng == null) {
-            // NONE, or REMOTE without a location: the reason, no position.
+        if (place == Place.REMOTE) {
+            // Done by someone who works remotely: no location was asked for, nothing to explain.
+            return dto;
+        }
+        if (place == Place.NONE) {
             dto.setIssue(issue);
             return dto;
         }
         dto.setLatitude(lat.doubleValue());
         dto.setLongitude(lng.doubleValue());
         dto.setAccuracyMeters(accuracy);
-        // Someone who works remotely is not measured against the office.
-        dto.setDistanceMeters(place == Place.REMOTE ? null : LocationRules.distanceFromOffice(lat, lng, office));
+        dto.setDistanceMeters(LocationRules.distanceFromOffice(lat, lng, office));
         return dto;
     }
 

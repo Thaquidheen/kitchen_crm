@@ -165,15 +165,28 @@ class LocationRulesTest {
     // ---------------------------------------------------------------- remote
 
     @Test
-    void someoneWhoWorksRemotelyIsRemoteWhereverTheyAre() {
-        assertEquals(Place.REMOTE, LocationRules.place(lat(0.05), LNG, 30, null, OFFICE, true));
-        assertEquals(Place.REMOTE, LocationRules.place(lat(0), LNG, 10, null, OFFICE, true));
-        assertEquals(Place.REMOTE, LocationRules.place(lat(0.05), LNG, 30, null, null, true));
-        // Without a location, with a reason: still remote, not "no location".
-        assertEquals(Place.REMOTE, LocationRules.place(null, null, null, LocationRules.NOT_SENT, OFFICE, true));
-        // Nothing to say stays nothing (a day set by hand).
-        assertNull(LocationRules.place(null, null, null, null, OFFICE, true));
-        // Not remote: as before.
-        assertEquals(Place.OUTSIDE, LocationRules.place(lat(0.05), LNG, 30, null, OFFICE, false));
+    void aCheckInMarkedRemoteIsRemoteWhateverElseIsStored() {
+        assertEquals(Place.REMOTE, LocationRules.place(null, null, null, LocationRules.REMOTE, OFFICE));
+        assertEquals(Place.REMOTE, LocationRules.place(null, null, null, LocationRules.REMOTE, null));
+        assertEquals(Place.REMOTE, LocationRules.place(lat(0.05), LNG, 30, LocationRules.REMOTE, OFFICE));
+        // Without the mark it is judged as before.
+        assertEquals(Place.NONE, LocationRules.place(null, null, null, LocationRules.NOT_SENT, OFFICE));
+        assertEquals(Place.OUTSIDE, LocationRules.place(lat(0.05), LNG, 30, null, OFFICE));
+    }
+
+    @Test
+    void remoteIsKeptWithoutALocation() {
+        LocationRules.Fix f = LocationRules.remote();
+        assertNull(f.latitude());
+        assertNull(f.longitude());
+        assertNull(f.accuracyMeters());
+        assertEquals(LocationRules.REMOTE, f.issue());
+    }
+
+    @Test
+    void aScreenCannotSendRemote() {
+        // Only the server marks a check-in remote; sent by a screen it is just "unavailable".
+        assertEquals(LocationRules.UNAVAILABLE, LocationRules.read(null, null, null, "REMOTE").issue());
+        assertEquals(LocationRules.UNAVAILABLE, LocationRules.read(null, null, null, "remote").issue());
     }
 }
