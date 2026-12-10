@@ -98,13 +98,15 @@ export const toHHmm = (value: string | null | undefined): string => {
   return m ? `${m[1].padStart(2, '0')}:${m[2]}` : '';
 };
 
-/** "9:42" — how a clock time reads on screen. */
+/** "9:42 AM", "9:50 PM", "12:15 AM" — how a clock time reads on screen (12-hour); '' for none. */
 export const fmtClock = (value: string | null | undefined): string => {
   const hhmm = toHHmm(value);
-  return hhmm ? hhmm.replace(/^0(\d)/, '$1') : '';
+  if (!hhmm) {return '';}
+  const h = Number(hhmm.slice(0, 2));
+  return `${h % 12 || 12}:${hhmm.slice(3, 5)} ${h < 12 ? 'AM' : 'PM'}`;
 };
 
-/** "9:42–18:35", "9:42–" while still in, '' with no check-in. */
+/** "9:42 AM–6:35 PM", "9:42 AM–" while still in, '' with no check-in. */
 export const fmtSpan = (checkIn: string | null | undefined, checkOut: string | null | undefined): string => {
   const a = fmtClock(checkIn);
   if (!a) {return '';}
@@ -437,8 +439,8 @@ export const correctionProblem = (
   future: boolean,
 ): string | null => {
   if (future) {return 'A day that has not come yet cannot be corrected';}
-  if (form.checkInAt && !isHHmm(form.checkInAt)) {return 'Check-in must be a time like 09:30';}
-  if (form.checkOutAt && !isHHmm(form.checkOutAt)) {return 'Check-out must be a time like 18:30';}
+  if (form.checkInAt && !isHHmm(form.checkInAt)) {return 'Check-in must be a time like 9:30 AM';}
+  if (form.checkOutAt && !isHHmm(form.checkOutAt)) {return 'Check-out must be a time like 6:30 PM';}
   if (form.checkOutAt && !form.checkInAt) {return 'Set the check-in time too';}
   if (form.checkInAt && form.checkOutAt && minutesOf(form.checkOutAt) <= minutesOf(form.checkInAt)) {
     return 'Check-out must be after check-in';
@@ -466,8 +468,8 @@ export const startDateProblem = (startDate: string, today: string): string | nul
 };
 
 export const rulesProblem = (r: AttendanceRules): string | null => {
-  if (!isHHmm(r.officeStart)) {return 'Office start must be a time like 09:30';}
-  if (!isHHmm(r.officeEnd)) {return 'Office end must be a time like 18:30';}
+  if (!isHHmm(r.officeStart)) {return 'Office start must be a time like 9:30 AM';}
+  if (!isHHmm(r.officeEnd)) {return 'Office end must be a time like 6:30 PM';}
   if (minutesOf(r.officeEnd) <= minutesOf(r.officeStart)) {return 'The office must close after it opens';}
   if (!Number.isInteger(r.lateAfterMinutes) || r.lateAfterMinutes < 0 || r.lateAfterMinutes > 240) {
     return 'Late after must be between 0 and 240 minutes';
@@ -509,3 +511,55 @@ export const allowedAttendanceTabs = (a: AttendanceTabAccess): AttendanceTab[] =
 /** The tab in the address when it is allowed, else the first allowed one; null when none is. */
 export const pickAttendanceTab = (requested: string | null, allowed: AttendanceTab[]): AttendanceTab | null =>
   (allowed as string[]).includes(requested ?? '') ? (requested as AttendanceTab) : allowed[0] ?? null;
+
+/* ---------- A staff member's own hours ---------- */
+
+/**
+ * What is wrong with someone's own hours; null when they are fine. Both empty is fine (the office
+ * hours); a day cannot pass midnight, and the start plus the late minutes has to stay within it.
+ */
+export const staffHoursProblem = (start: string, end: string, lateAfterMinutes: number): string | null => {
+  if (!start && !end) {return null;}
+  if (!start || !end) {return 'Set both the start and the end, or neither for the office hours';}
+  if (!isHHmm(start) || !isHHmm(end)) {return 'Give the hours as times, like 9:30 AM and 6:30 PM';}
+  if (minutesOf(end) <= minutesOf(start)) {return 'The day has to start before it ends, on the same day';}
+  if (minutesOf(start) + Math.max(0, lateAfterMinutes || 0) >= 24 * 60) {
+    return `The start plus the ${lateAfterMinutes} late minutes has to stay within the day`;
+  }
+  return null;
+};
+
+/** "Own hours 12:00 PM–9:00 PM", "Remote", both joined with " · ", or '' for the office hours. */
+export const ownHoursText = (
+  workStart: string | null | undefined,
+  workEnd: string | null | undefined,
+  remote: boolean | null | undefined,
+): string => {
+  const own = workStart && workEnd ? `Own hours ${fmtClock(workStart)}–${fmtClock(workEnd)}` : '';
+  const away = remote ? 'Remote' : '';
+  return [own, away].filter(Boolean).join(' · ');
+};
+
+/* ---------- 12-hour time picking ---------- */
+
+export interface Clock12 {
+  /** 1 to 12 */
+  hour: number;
+  /** 0 to 59 */
+  minute: number;
+  pm: boolean;
+}
+
+/** "21:50" -> 9:50 PM as parts; null for '' or anything that is not HH:mm. */
+export const toClock12 = (hhmm: string): Clock12 | null => {
+  if (!isHHmm(hhmm)) {return null;}
+  const h = Number(hhmm.slice(0, 2));
+  return { hour: h % 12 || 12, minute: Number(hhmm.slice(3, 5)), pm: h >= 12 };
+};
+
+/** 9:50 PM as parts -> "21:50" (what the forms send); 12 AM is 00, 12 PM is 12. */
+export const fromClock12 = ({ hour, minute, pm }: Clock12): string => {
+  const h = (hour % 12) + (pm ? 12 : 0);
+  return `${String(h).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
+};
+

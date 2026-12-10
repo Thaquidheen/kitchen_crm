@@ -5,6 +5,8 @@ import com.fleetmanagement.kitchencrmbackend.modules.attendance.rules.DayStatus;
 import com.fleetmanagement.kitchencrmbackend.modules.attendance.rules.DayStatusRules;
 import com.fleetmanagement.kitchencrmbackend.modules.attendance.rules.DayStatusRules.Day;
 import com.fleetmanagement.kitchencrmbackend.modules.attendance.rules.DayStatusRules.LeaveCover;
+import com.fleetmanagement.kitchencrmbackend.modules.attendance.rules.StaffHours;
+import java.time.LocalTime;
 import org.junit.jupiter.api.Test;
 
 import java.math.BigDecimal;
@@ -197,5 +199,52 @@ class DayStatusRulesTest {
         assertEquals(DayStatus.HALF_DAY, half.status());
         assertEquals(239, half.minutes());
         assertEquals(240, DayStatusRules.minutesBetween(YESTERDAY.atTime(9, 0, 59), YESTERDAY.atTime(13, 0, 0)));
+    }
+
+    // ---------------------------------------------------------------- a person's own hours
+
+    /** Own hours 12:00 to 21:00 (someone working from abroad); everything else the office's. */
+    private static final AttendanceRules OWN = RULES.forPerson(new StaffHours(LocalTime.of(12, 0), LocalTime.of(21, 0), false));
+
+    private static Day ownWorked(LocalDate date, LocalDateTime in, LocalDateTime out, LocalDateTime now) {
+        return DayStatusRules.evaluate(date, now, JOINED, null, in, out, LeaveCover.NONE, false, OWN);
+    }
+
+    @Test
+    void ownHoursKeepTheOfficeGraceHalfDayAndWeeklyOff() {
+        assertEquals(LocalTime.of(12, 0), OWN.officeStart());
+        assertEquals(LocalTime.of(21, 0), OWN.officeEnd());
+        assertEquals(RULES.lateAfterMinutes(), OWN.lateAfterMinutes());
+        assertEquals(RULES.halfDayHours(), OWN.halfDayHours());
+        assertEquals(RULES.weeklyOff(), OWN.weeklyOff());
+        assertTrue(RULES.forPerson(StaffHours.OFFICE) == RULES);
+        assertTrue(RULES.forPerson(null) == RULES);
+        // Remote alone does not change the hours.
+        assertTrue(RULES.forPerson(new StaffHours(null, null, true)) == RULES);
+    }
+
+    @Test
+    void lateIsJudgedAgainstTheirOwnStart() {
+        // 12:10 is within the 15 minutes after 12:00; 12:16 is late. Office time would call both late.
+        assertEquals(DayStatus.PRESENT, ownWorked(YESTERDAY, at(YESTERDAY, 12, 10), at(YESTERDAY, 21, 0), NOW).status());
+        assertEquals(DayStatus.LATE, ownWorked(YESTERDAY, at(YESTERDAY, 12, 16), at(YESTERDAY, 21, 0), NOW).status());
+        assertEquals(DayStatus.LATE, worked(YESTERDAY, at(YESTERDAY, 12, 10), at(YESTERDAY, 21, 0)).status());
+    }
+
+    @Test
+    void notInYetUntilTheirOwnEnd() {
+        LocalDateTime evening = TODAY.atTime(19, 0);
+        // At 19:00 the office day is over (absent), theirs is not (not in yet).
+        assertEquals(DayStatus.NOT_IN_YET, DayStatusRules.evaluate(TODAY, evening, JOINED, null, null, null,
+                LeaveCover.NONE, false, OWN).status());
+        assertEquals(DayStatus.ABSENT, DayStatusRules.evaluate(TODAY, evening, JOINED, null, null, null,
+                LeaveCover.NONE, false, RULES).status());
+    }
+
+    @Test
+    void anUnorderedRangeIsNoOwnHours() {
+        assertFalse(new StaffHours(LocalTime.of(21, 0), LocalTime.of(12, 0), false).hasOwnHours());
+        assertFalse(new StaffHours(LocalTime.of(12, 0), null, false).hasOwnHours());
+        assertTrue(RULES.forPerson(new StaffHours(LocalTime.of(21, 0), LocalTime.of(12, 0), false)) == RULES);
     }
 }

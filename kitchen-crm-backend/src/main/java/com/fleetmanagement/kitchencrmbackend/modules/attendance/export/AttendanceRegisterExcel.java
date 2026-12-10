@@ -40,6 +40,9 @@ import java.util.Map;
 public final class AttendanceRegisterExcel {
 
     private static final DateTimeFormatter DATE = DateTimeFormatter.ofPattern("dd-MM-yyyy");
+    /** 12-hour times, as on the screens: "9:42 AM". */
+    private static final DateTimeFormatter CLOCK = DateTimeFormatter.ofPattern("h:mm a", Locale.ENGLISH);
+    private static final DateTimeFormatter DATE_TIME = DateTimeFormatter.ofPattern("dd-MM-yyyy h:mm a", Locale.ENGLISH);
     private static final String[] TOTALS = {"Present", "Half day", "Late", "No check-out", "Absent", "Leave",
             "Half leave", "Holiday", "Weekly off", "Hours", "Outside office", "No location"};
     private static final String[][] LEGEND = {
@@ -65,6 +68,11 @@ public final class AttendanceRegisterExcel {
             hours.setDataFormat(wb.createDataFormat().getFormat("0.00"));
             Map<DayStatus, CellStyle> codeStyles = codeStyles(wb);
 
+            // Check-in and check-out as real times (they sort and filter), shown 12-hour.
+            CellStyle clock = wb.createCellStyle();
+            clock.setDataFormat(wb.createDataFormat().getFormat("h:mm AM/PM"));
+            clock.setAlignment(HorizontalAlignment.RIGHT);
+
             CellStyle link = wb.createCellStyle();
             Font blue = wb.createFont();
             blue.setUnderline(Font.U_SINGLE);
@@ -72,7 +80,7 @@ public final class AttendanceRegisterExcel {
             link.setFont(blue);
 
             register(wb.createSheet("Register"), register, head, hours, codeStyles);
-            times(wb.createSheet("Times"), register, head, hours, link);
+            times(wb.createSheet("Times"), register, head, hours, clock, link);
 
             wb.setActiveSheet(0);
             wb.write(out);
@@ -104,14 +112,18 @@ public final class AttendanceRegisterExcel {
             text(week, totalsAt + i, "", head);
             sheet.setColumnWidth(totalsAt + i, 12 * 256);
         }
-        sheet.setColumnWidth(0, 24 * 256);
+        // Wide enough for the longest name with its own hours ("Jumaila (Own hours 12:00 PM–9:00 PM · Remote)").
+        int widest = 24;
+        for (RegisterDto.Staff s : register.getStaff()) {
+            widest = Math.max(widest, staffLabel(s).length() + 2);
+        }
+        sheet.setColumnWidth(0, Math.min(widest, 60) * 256);
         sheet.setColumnWidth(1, 14 * 256);
 
         int r = 2;
         for (RegisterDto.Staff s : register.getStaff()) {
             Row row = sheet.createRow(r++);
-            String name = s.getName() == null ? "" : s.getName();
-            row.createCell(0).setCellValue(Boolean.FALSE.equals(s.getActive()) ? name + " (inactive)" : name);
+            row.createCell(0).setCellValue(staffLabel(s));
             row.createCell(1).setCellValue(s.getStaffTypeLabel() == null ? "" : s.getStaffTypeLabel());
             for (int i = 0; i < s.getDays().size(); i++) {
                 AttendanceDayDto day = s.getDays().get(i);
@@ -147,11 +159,13 @@ public final class AttendanceRegisterExcel {
         sheet.createRow(r).createCell(0).setCellValue(
                 "Present counts every full day worked, late days and days without check-out included; "
                         + "Late and No check-out say how many of the days worked were so. "
-                        + "Outside office and No location count check-ins (see the Times sheet for where).");
+                        + "Outside office and No location count check-ins (see the Times sheet for where); "
+                        + "a remote check-in is neither. Times are on the office clock (India time).");
         sheet.createFreezePane(2, 2);
     }
 
-    private static void times(Sheet sheet, RegisterDto register, CellStyle head, CellStyle hours, CellStyle link) {
+    private static void times(Sheet sheet, RegisterDto register, CellStyle head, CellStyle hours, CellStyle clock,
+                              CellStyle link) {
         String[] columns = {"Staff", "Date", "Day", "Check in", "Check out", "Hours", "Status", "Late",
                 "Check-in note", "Check-out note", "Corrected by", "Corrected on", "Correction reason",
                 "Check-in place", "Check-in map", "Check-out place", "Check-out map"};
@@ -172,8 +186,8 @@ public final class AttendanceRegisterExcel {
                 row.createCell(0).setCellValue(s.getName() == null ? "" : s.getName());
                 row.createCell(1).setCellValue(day.getDate().format(DATE));
                 row.createCell(2).setCellValue(day.getDate().getDayOfWeek().getDisplayName(TextStyle.SHORT, Locale.ENGLISH));
-                row.createCell(3).setCellValue(orEmpty(day.getCheckInAt()));
-                row.createCell(4).setCellValue(orEmpty(day.getCheckOutAt()));
+                time(row, 3, day.getCheckInAt(), clock);
+                time(row, 4, day.getCheckOutAt(), clock);
                 BigDecimal h = day.getHours();
                 if (h != null) {
                     Cell cell = row.createCell(5);
@@ -186,7 +200,7 @@ public final class AttendanceRegisterExcel {
                 row.createCell(9).setCellValue(orEmpty(day.getCheckOutNote()));
                 row.createCell(10).setCellValue(orEmpty(day.getCorrectedByName()));
                 row.createCell(11).setCellValue(day.getCorrectedAt() == null ? ""
-                        : day.getCorrectedAt().format(DateTimeFormatter.ofPattern("dd-MM-yyyy HH:mm")));
+                        : day.getCorrectedAt().format(DATE_TIME));
                 row.createCell(12).setCellValue(orEmpty(day.getCorrectionReason()));
                 place(row, 13, day.getCheckInLocation(), link);
                 place(row, 15, day.getCheckOutLocation(), link);
@@ -221,8 +235,53 @@ public final class AttendanceRegisterExcel {
                     : " (" + distanceText(location.getDistanceMeters()) + " away)");
             case "NO_OFFICE" -> "Location kept (no office location set)";
             case "NONE" -> "No location: " + issueText(location.getIssue());
+            case "REMOTE" -> "Remote";
             default -> "";
         };
+    }
+
+    /**
+     * "21:50" (the screens' wire format) as an Excel time shown "9:50 PM", so the column sorts and
+     * filters by time; nothing for none; text it cannot read is written as it is.
+     */
+    static void time(Row row, int column, String hhmm, CellStyle style) {
+        if (hhmm == null || hhmm.isBlank()) {
+            return;
+        }
+        Cell cell = row.createCell(column);
+        try {
+            cell.setCellValue(java.time.LocalTime.parse(hhmm.trim()).toSecondOfDay() / 86_400d);
+            cell.setCellStyle(style);
+        } catch (java.time.format.DateTimeParseException e) {
+            cell.setCellValue(hhmm);
+        }
+    }
+
+    /** "21:50" (the screens' wire format) as "9:50 PM"; '' for none, the text as it is otherwise. */
+    static String clock(String hhmm) {
+        if (hhmm == null || hhmm.isBlank()) {
+            return "";
+        }
+        try {
+            return java.time.LocalTime.parse(hhmm.trim()).format(CLOCK);
+        } catch (java.time.format.DateTimeParseException e) {
+            return hhmm;
+        }
+    }
+
+    /** The name, "(inactive)" when they left, and their own hours / Remote when not on the office hours. */
+    static String staffLabel(RegisterDto.Staff s) {
+        String name = s.getName() == null ? "" : s.getName();
+        String ownHours = hoursText(s.getWorkStart(), s.getWorkEnd(), s.getRemote());
+        String label = Boolean.FALSE.equals(s.getActive()) ? name + " (inactive)" : name;
+        return ownHours.isEmpty() ? label : label + " (" + ownHours + ")";
+    }
+
+    /** "Own hours 12:00 PM–9:00 PM · Remote" for someone not on the office hours; '' otherwise. */
+    static String hoursText(String workStart, String workEnd, Boolean remote) {
+        String own = workStart != null && workEnd != null ? "Own hours " + clock(workStart) + "–" + clock(workEnd) : "";
+        String away = Boolean.TRUE.equals(remote) ? "Remote" : "";
+        return own.isEmpty() ? away : away.isEmpty() ? own : own + " · " + away;
     }
 
     static String distanceText(int metres) {

@@ -27,6 +27,7 @@ import com.fleetmanagement.kitchencrmbackend.modules.attendance.rules.LocationRu
 import com.fleetmanagement.kitchencrmbackend.modules.attendance.rules.LocationRules.Fix;
 import com.fleetmanagement.kitchencrmbackend.modules.attendance.rules.LocationRules.Office;
 import com.fleetmanagement.kitchencrmbackend.modules.attendance.rules.LocationRules.Place;
+import com.fleetmanagement.kitchencrmbackend.modules.attendance.rules.StaffHours;
 import com.fleetmanagement.kitchencrmbackend.modules.attendance.service.AttendanceStaff.Person;
 import com.fleetmanagement.kitchencrmbackend.security.UserPrincipal;
 import com.fleetmanagement.kitchencrmbackend.security.ViewerScope;
@@ -62,7 +63,10 @@ public class AttendanceService {
     public static final String NOT_STAFF = "The administrator does not check in: attendance is kept for staff only.";
     public static final String STAFF_NOT_FOUND = "Staff member not found";
 
+    /** The wire format of every time the screens get (they cut and compare it). */
     static final DateTimeFormatter HH_MM = DateTimeFormatter.ofPattern("HH:mm");
+    /** How a time reads in a message to a person: "9:42 AM". */
+    public static final DateTimeFormatter CLOCK = DateTimeFormatter.ofPattern("h:mm a", Locale.ENGLISH);
     static final DateTimeFormatter DAY_TEXT = DateTimeFormatter.ofPattern("d MMM yyyy", Locale.ENGLISH);
     private static final int NOTE_MAX = 255;
 
@@ -76,6 +80,8 @@ public class AttendanceService {
     private AttendanceSettingsService settingsService;
     @Autowired
     private AttendanceStaff staff;
+    @Autowired
+    private StaffHoursService staffHours;
 
     /** Where the Today board puts each status: working now first, then those who came and went. */
     private static final Map<DayStatus, Integer> BOARD_ORDER = new HashMap<>();
@@ -103,12 +109,16 @@ public class AttendanceService {
     @Transactional(readOnly = true)
     public MyTodayDto myToday(UserPrincipal user) {
         LocalDateTime now = now();
-        AttendanceRules rules = settingsService.rules();
+        Person person = ViewerScope.isSuperAdmin(user) || user == null ? null : staff.one(user.getId());
+        StaffHours own = person == null ? StaffHours.OFFICE : staffHours.of(person.id());
+        // The person's own start and end when they have them; everything else is the office's.
+        AttendanceRules rules = settingsService.rules().forPerson(own);
         MyTodayDto dto = new MyTodayDto();
         dto.setDate(now.toLocalDate());
         dto.setOfficeStart(rules.officeStart().format(HH_MM));
         dto.setOfficeEnd(rules.officeEnd().format(HH_MM));
-        Person person = ViewerScope.isSuperAdmin(user) || user == null ? null : staff.one(user.getId());
+        dto.setOwnHours(own.hasOwnHours());
+        dto.setRemote(own.remote());
         if (person == null) {
             dto.setStaff(false);
             dto.setCanCheckIn(false);
@@ -159,8 +169,9 @@ public class AttendanceService {
         if (cleanNote != null && cleanNote.length() > NOTE_MAX) {
             return ApiResponse.error("A note is at most " + NOTE_MAX + " characters");
         }
-        // Never refused for its location: without one the reason is kept instead.
-        Fix fix = fix(body);
+        // Never refused for its location: without one the reason is kept instead. Someone who works
+        // remotely is not asked; that they were remote is kept on the check-in itself.
+        Fix fix = staffHours.of(person.id()).remote() ? LocationRules.remote() : fix(body);
         LocalDateTime now = now();
         LocalDate today = now.toLocalDate();
         AttendanceRecord rec = recordRepository.findByUserIdAndWorkDate(person.id(), today).orElse(null);
@@ -189,7 +200,7 @@ public class AttendanceService {
             }
             throw e;
         }
-        return ApiResponse.success("Checked in at " + now.format(HH_MM), myToday(user));
+        return ApiResponse.success("Checked in at " + now.format(CLOCK), myToday(user));
     }
 
     /** The last check-out of the day wins: checking out again moves the time. */
@@ -206,8 +217,8 @@ public class AttendanceService {
         if (cleanNote != null && cleanNote.length() > NOTE_MAX) {
             return ApiResponse.error("A note is at most " + NOTE_MAX + " characters");
         }
-        // Never refused for its location: without one the reason is kept instead.
-        Fix fix = fix(body);
+        // Never refused for its location: without one the reason is kept instead. Remote: see checkIn.
+        Fix fix = staffHours.of(person.id()).remote() ? LocationRules.remote() : fix(body);
         LocalDateTime now = now();
         AttendanceRecord rec = recordRepository.findByUserIdAndWorkDate(person.id(), now.toLocalDate()).orElse(null);
         if (rec == null || rec.getCheckInAt() == null) {
@@ -215,7 +226,7 @@ public class AttendanceService {
         }
         if (now.isBefore(rec.getCheckInAt())) {
             // Only possible after someone set today's check-in by hand to a later time.
-            return ApiResponse.error("Your check-in today is set to " + rec.getCheckInAt().format(HH_MM)
+            return ApiResponse.error("Your check-in today is set to " + rec.getCheckInAt().format(CLOCK)
                     + ", which is later than now. Ask the administrator to correct it.");
         }
         boolean again = rec.getCheckOutAt() != null;
@@ -227,7 +238,7 @@ public class AttendanceService {
         setCheckOutLocation(rec, fix);
         rec.setUpdatedAt(now);
         recordRepository.save(rec);
-        String message = again ? "Check-out moved to " + now.format(HH_MM) : "Checked out at " + now.format(HH_MM);
+        String message = again ? "Check-out moved to " + now.format(CLOCK) : "Checked out at " + now.format(CLOCK);
         return ApiResponse.success(message, myToday(user));
     }
 
@@ -244,7 +255,7 @@ public class AttendanceService {
     }
 
     private static String alreadyIn(AttendanceRecord rec) {
-        return "You already checked in today at " + rec.getCheckInAt().format(HH_MM);
+        return "You already checked in today at " + rec.getCheckInAt().format(CLOCK);
     }
 
     // ------------------------------------------------------------------ one person's month
@@ -290,7 +301,8 @@ public class AttendanceService {
             AttendanceRecord rec = data.record(p.id(), today);
             LeaveRequest leave = data.leave(p.id(), today);
             Day day = DayStatusRules.evaluate(today, now, DayStatusRules.startOf(p.since(), data.start), null,
-                    checkIn(rec), checkOut(rec), cover(leave), data.holidays.containsKey(today), data.rules);
+                    checkIn(rec), checkOut(rec), cover(leave), data.holidays.containsKey(today), data.rulesFor(p.id()));
+            StaffHours own = data.hoursOf(p.id());
             TodayBoardRowDto row = new TodayBoardRowDto();
             row.setUserId(p.id());
             row.setName(p.name());
@@ -307,6 +319,9 @@ public class AttendanceService {
             row.setLeave(summary(leave));
             row.setCheckInLocation(checkInLocation(rec, data.office));
             row.setCheckOutLocation(checkOutLocation(rec, data.office));
+            row.setWorkStart(own.hasOwnHours() ? own.start().format(HH_MM) : null);
+            row.setWorkEnd(own.hasOwnHours() ? own.end().format(HH_MM) : null);
+            row.setRemote(own.remote());
             rows.add(row);
         }
         rows.sort(Comparator.comparing((TodayBoardRowDto r) -> BOARD_ORDER.getOrDefault(DayStatus.valueOf(r.getStatus()), 99))
@@ -354,6 +369,10 @@ public class AttendanceService {
             row.setName(p.name());
             row.setStaffTypeLabel(p.staffTypeLabel());
             row.setActive(p.active());
+            StaffHours own = data.hoursOf(p.id());
+            row.setWorkStart(own.hasOwnHours() ? own.start().format(HH_MM) : null);
+            row.setWorkEnd(own.hasOwnHours() ? own.end().format(HH_MM) : null);
+            row.setRemote(own.remote());
             AttendanceTotalsDto totals = new AttendanceTotalsDto();
             int[] minutes = {0};
             for (LocalDate date : dto.getDays()) {
@@ -405,7 +424,7 @@ public class AttendanceService {
         LocalTime in = AttendanceSettingsService.parseTime(inText);
         LocalTime out = AttendanceSettingsService.parseTime(outText);
         if ((inText != null && in == null) || (outText != null && out == null)) {
-            return ApiResponse.error("Times look like 09:30");
+            return ApiResponse.error("Give the times like 9:30 AM");
         }
         AttendanceRecord rec = recordRepository.findByUserIdAndWorkDate(person.id(), date).orElse(null);
         if (in == null && out == null) {
@@ -477,9 +496,15 @@ public class AttendanceService {
         }
     }
 
-    /** Everything a range of days needs, read once: records, approved leave, holidays and the rules. */
+    /**
+     * Everything a range of days needs, read once: records, approved leave, holidays, the rules and
+     * each person's own hours.
+     */
     static final class MonthData {
+        /** The office rules; see rulesFor for one person's. */
         final AttendanceRules rules;
+        /** user id -> own hours / remote; someone missing keeps the office hours. */
+        final Map<Long, StaffHours> hours = new HashMap<>();
         final LocalDateTime now;
         /** The first day of the range read. */
         final LocalDate from;
@@ -500,6 +525,15 @@ public class AttendanceService {
             this.now = now;
             this.from = from;
             this.start = start;
+        }
+
+        StaffHours hoursOf(Long userId) {
+            return hours.getOrDefault(userId, StaffHours.OFFICE);
+        }
+
+        /** The rules one person's days are judged by: the office's, with their own start and end. */
+        AttendanceRules rulesFor(Long userId) {
+            return rules.forPerson(hoursOf(userId));
         }
 
         AttendanceRecord record(Long userId, LocalDate date) {
@@ -542,6 +576,11 @@ public class AttendanceService {
     private MonthData monthData(LocalDate from, LocalDate to, Long userId) {
         MonthData data = new MonthData(settingsService.rules(), now(), from, settingsService.startDate(),
                 settingsService.officeLocation());
+        if (userId == null) {
+            data.hours.putAll(staffHours.all());
+        } else {
+            data.hours.put(userId, staffHours.of(userId));
+        }
         List<AttendanceRecord> recs = userId == null
                 ? recordRepository.findByWorkDateBetween(from, to)
                 : recordRepository.findByUserIdAndWorkDateBetween(userId, from, to);
@@ -570,7 +609,7 @@ public class AttendanceService {
         LeaveRequest leave = data.leave(p.id(), date);
         String holiday = data.holidays.get(date);
         Day day = DayStatusRules.evaluate(date, data.now, DayStatusRules.startOf(p.since(), data.start),
-                data.lastDay(p), checkIn(rec), checkOut(rec), cover(leave), holiday != null, data.rules);
+                data.lastDay(p), checkIn(rec), checkOut(rec), cover(leave), holiday != null, data.rulesFor(p.id()));
         AttendanceDayDto dto = new AttendanceDayDto();
         dto.setDate(date);
         dto.setStatus(day.status().name());
@@ -623,7 +662,10 @@ public class AttendanceService {
         }
     }
 
-    /** A check-in away from the office, or without a location, counted into the month. */
+    /**
+     * A check-in away from the office, or without a location, counted into the month. REMOTE is
+     * neither: someone who works away from the office is never flagged for it.
+     */
     static void countPlace(AttendanceTotalsDto t, LocationDto checkIn) {
         if (checkIn == null) {
             return;
@@ -660,6 +702,10 @@ public class AttendanceService {
         }
         LocationDto dto = new LocationDto();
         dto.setPlace(place.name());
+        if (place == Place.REMOTE) {
+            // Done by someone who works remotely: no location was asked for, nothing to explain.
+            return dto;
+        }
         if (place == Place.NONE) {
             dto.setIssue(issue);
             return dto;

@@ -28,6 +28,12 @@ public final class LocationRules {
     public static final String NOT_SENT = "NOT_SENT";
     /** Numbers that are not a place on earth. */
     public static final String INVALID = "INVALID";
+    /**
+     * Done by someone who works remotely (attendance_staff_hours.remote at that moment): they are not
+     * asked for a location. Set by the server only, never accepted from a screen, and kept on the
+     * check-in so turning remote off later does not turn their past days into "no location".
+     */
+    public static final String REMOTE = "REMOTE";
 
     /** The reasons a screen may send; anything else it sends is taken as UNAVAILABLE. */
     private static final Set<String> SENT_REASONS = Set.of(DENIED, UNAVAILABLE, TIMEOUT, UNSUPPORTED);
@@ -53,7 +59,9 @@ public final class LocationRules {
         /** A location, but no office location is set to compare it with. */
         NO_OFFICE,
         /** Done without a location; the issue says why. */
-        NONE
+        NONE,
+        /** Done by someone who works remotely: never judged against the office, nor asked for a location. */
+        REMOTE
     }
 
     /** The office, as the administrator set it on the Settings tab. */
@@ -68,6 +76,11 @@ public final class LocationRules {
         public boolean located() {
             return latitude != null && longitude != null;
         }
+    }
+
+    /** What is kept for a check-in or check-out by someone who works remotely: no location, REMOTE. */
+    public static Fix remote() {
+        return new Fix(null, null, null, REMOTE);
     }
 
     /**
@@ -133,6 +146,9 @@ public final class LocationRules {
      */
     public static Place place(BigDecimal latitude, BigDecimal longitude, Integer accuracyMeters, String issue,
                               Office office) {
+        if (REMOTE.equals(issue)) {
+            return Place.REMOTE;
+        }
         if (latitude == null || longitude == null) {
             return issue == null ? null : Place.NONE;
         }

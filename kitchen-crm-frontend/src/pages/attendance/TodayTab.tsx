@@ -5,7 +5,7 @@
  */
 import { useMemo } from 'react';
 import { useGetTodayBoardQuery } from '@/features/attendance/attendanceAPI';
-import { countToday, fmtClock, fmtHours, sortTodayRows, stFg } from '@/features/attendance/attendanceRules';
+import { countToday, fmtClock, fmtHours, ownHoursText, sortTodayRows, stFg } from '@/features/attendance/attendanceRules';
 import { Panel } from '@/features/attendance/components/MonthSwitcher';
 import { StatusPill } from '@/features/attendance/components/StatusPill';
 import { PlaceBadge } from '@/features/attendance/components/PlaceBadge';
@@ -76,6 +76,9 @@ export function TodayTab() {
                     <td className="px-3 py-2.5">
                       <div className="text-[13px] font-semibold text-text-900">{r.name}</div>
                       {r.staffTypeLabel && <div className="text-[11.5px] text-text-500">{r.staffTypeLabel}</div>}
+                      {ownHoursText(r.workStart, r.workEnd, r.remote) && (
+                        <div className="text-[11px] text-text-500">{ownHoursText(r.workStart, r.workEnd, r.remote)}</div>
+                      )}
                     </td>
                     <td className="px-3 py-2.5">
                       <div className="flex items-center gap-1.5">
@@ -88,11 +91,11 @@ export function TodayTab() {
                         )}
                       </div>
                     </td>
-                    <td className="px-3 py-2.5 text-[13px] text-text-900 tabular-nums">
+                    <td className="px-3 py-2.5 text-[13px] text-text-900 tabular-nums whitespace-nowrap">
                       <div>{fmtClock(r.checkInAt) || '—'}</div>
                       <PlaceBadge location={r.checkInLocation} small />
                     </td>
-                    <td className="px-3 py-2.5 text-[13px] text-text-900 tabular-nums">
+                    <td className="px-3 py-2.5 text-[13px] text-text-900 tabular-nums whitespace-nowrap">
                       <div>{fmtClock(r.checkOutAt) || '—'}</div>
                       <PlaceBadge location={r.checkOutLocation} small />
                     </td>

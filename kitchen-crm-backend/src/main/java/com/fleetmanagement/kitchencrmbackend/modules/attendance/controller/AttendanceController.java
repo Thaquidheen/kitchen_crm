@@ -14,11 +14,14 @@ import com.fleetmanagement.kitchencrmbackend.modules.attendance.dto.MyMonthDto;
 import com.fleetmanagement.kitchencrmbackend.modules.attendance.dto.MyTodayDto;
 import com.fleetmanagement.kitchencrmbackend.modules.attendance.dto.OfficeLocationRequest;
 import com.fleetmanagement.kitchencrmbackend.modules.attendance.dto.RegisterDto;
+import com.fleetmanagement.kitchencrmbackend.modules.attendance.dto.StaffHoursDto;
+import com.fleetmanagement.kitchencrmbackend.modules.attendance.dto.StaffHoursRequest;
 import com.fleetmanagement.kitchencrmbackend.modules.attendance.dto.TodayBoardRowDto;
 import com.fleetmanagement.kitchencrmbackend.modules.attendance.export.AttendanceRegisterExcel;
 import com.fleetmanagement.kitchencrmbackend.modules.attendance.service.AttendanceService;
 import com.fleetmanagement.kitchencrmbackend.modules.attendance.service.AttendanceSettingsService;
 import com.fleetmanagement.kitchencrmbackend.modules.attendance.service.LeaveService;
+import com.fleetmanagement.kitchencrmbackend.modules.attendance.service.StaffHoursService;
 import com.fleetmanagement.kitchencrmbackend.modules.permission.Permission;
 import com.fleetmanagement.kitchencrmbackend.modules.permission.service.PermissionService;
 import com.fleetmanagement.kitchencrmbackend.modules.permission.web.PermissionInterceptor;
@@ -57,6 +60,8 @@ public class AttendanceController {
     private LeaveService leaveService;
     @Autowired
     private AttendanceSettingsService settingsService;
+    @Autowired
+    private StaffHoursService staffHoursService;
     @Autowired
     private PermissionService permissionService;
 
@@ -190,6 +195,21 @@ public class AttendanceController {
     public ResponseEntity<ApiResponse<AttendanceSettingsDto>> saveOfficeLocation(
             @RequestBody(required = false) OfficeLocationRequest body) {
         return respond(settingsService.saveOfficeLocation(body));
+    }
+
+    // ---- staff with their own hours, or who work remotely
+
+    @GetMapping("/staff-hours")
+    @PreAuthorize("hasRole('SUPER_ADMIN')")
+    public ResponseEntity<ApiResponse<List<StaffHoursDto>>> staffHours() {
+        return ResponseEntity.ok(ApiResponse.success(staffHoursService.list()));
+    }
+
+    @PutMapping("/staff-hours")
+    @PreAuthorize("hasRole('SUPER_ADMIN')")
+    public ResponseEntity<ApiResponse<List<StaffHoursDto>>> saveStaffHours(
+            @RequestBody(required = false) StaffHoursRequest body, @AuthenticationPrincipal UserPrincipal user) {
+        return respond(staffHoursService.save(body, user));
     }
 
     @PostMapping("/holidays")

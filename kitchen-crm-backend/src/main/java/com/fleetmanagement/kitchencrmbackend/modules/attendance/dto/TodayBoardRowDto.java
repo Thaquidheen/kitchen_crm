@@ -26,4 +26,9 @@ public class TodayBoardRowDto {
     /** Where the check-in was done from; null when there is nothing to say (see LocationDto). */
     private LocationDto checkInLocation;
     private LocationDto checkOutLocation;
+    /** Their own hours ("12:00", "21:00"), both null when they keep the office hours. */
+    private String workStart;
+    private String workEnd;
+    /** Works away from the office. */
+    private Boolean remote;
 }

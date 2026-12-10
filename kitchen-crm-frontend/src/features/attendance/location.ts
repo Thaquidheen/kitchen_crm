@@ -227,6 +227,12 @@ export const placeMeta = (loc: CheckLocation | null | undefined): PlaceMeta | nu
       return { label: 'Location', st: 'draft', title: `Location kept${accuracy}; no office location is set to compare with.` };
     case 'NONE':
       return { label: 'No location', st: 'lost', title: `Without a location: ${issueText(loc.issue)}` };
+    case 'REMOTE':
+      return {
+        label: 'Remote',
+        st: 'lead',
+        title: hasPosition(loc) ? `Works remotely${accuracy}. Open the map to see where.` : 'Works remotely',
+      };
     default:
       return null;
   }
@@ -236,7 +242,7 @@ export const placeMeta = (loc: CheckLocation | null | undefined): PlaceMeta | nu
 export const placeFlag = (loc: CheckLocation | null | undefined): 'outside' | 'none' | null =>
   loc?.place === 'OUTSIDE' ? 'outside' : loc?.place === 'NONE' ? 'none' : null;
 
-/** Added to the "Checked in at 09:42" message. */
+/** Added to the "Checked in at 9:42 AM" message. */
 export const placeToast = (loc: CheckLocation | null | undefined): string => {
   switch (loc?.place) {
     case 'OFFICE':
@@ -247,6 +253,8 @@ export const placeToast = (loc: CheckLocation | null | undefined): string => {
     }
     case 'NONE':
       return ' · without location';
+    case 'REMOTE':
+      return ' · remote';
     default:
       return '';
   }

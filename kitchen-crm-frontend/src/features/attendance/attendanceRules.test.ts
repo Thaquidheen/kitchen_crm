@@ -14,7 +14,11 @@ import {
   fmtHours,
   fmtRange,
   fmtSpan,
+  fromClock12,
   isMonth,
+  ownHoursText,
+  staffHoursProblem,
+  toClock12,
   leaveDays,
   leaveProblem,
   monthDays,
@@ -76,16 +80,20 @@ describe('times', () => {
     expect(toHHmm('')).toBe('');
   });
 
-  it('drops the leading zero on screen', () => {
-    expect(fmtClock('2026-12-06T09:42:00')).toBe('9:42');
-    expect(fmtClock('18:35')).toBe('18:35');
-    expect(fmtClock('00:15')).toBe('0:15');
+  it('shows times in 12-hour form', () => {
+    expect(fmtClock('2026-12-06T09:42:00')).toBe('9:42 AM');
+    expect(fmtClock('18:35')).toBe('6:35 PM');
+    expect(fmtClock('21:50')).toBe('9:50 PM');
+    expect(fmtClock('00:15')).toBe('12:15 AM');
+    expect(fmtClock('12:00')).toBe('12:00 PM');
+    expect(fmtClock('11:59')).toBe('11:59 AM');
     expect(fmtClock(null)).toBe('');
+    expect(fmtClock('odd')).toBe('');
   });
 
   it('shows a span, open while still in', () => {
-    expect(fmtSpan('09:42', '18:35')).toBe('9:42–18:35');
-    expect(fmtSpan('09:42', null)).toBe('9:42–');
+    expect(fmtSpan('09:42', '18:35')).toBe('9:42 AM–6:35 PM');
+    expect(fmtSpan('09:42', null)).toBe('9:42 AM–');
     expect(fmtSpan(null, '18:35')).toBe('');
   });
 
@@ -196,6 +204,7 @@ describe('countTotals', () => {
       { status: 'IN', hours: null, checkInLocation: { place: 'NONE', issue: 'DENIED' } },
       { status: 'PRESENT', hours: 9, checkInLocation: { place: 'OFFICE' } },
       { status: 'PRESENT', hours: 9, checkInLocation: { place: 'NO_OFFICE' } },
+      { status: 'PRESENT', hours: 9, checkInLocation: { place: 'REMOTE', issue: 'NOT_SENT' } },
       { status: 'PRESENT', hours: 9, checkInLocation: null },
       { status: 'PRESENT', hours: 9 },
     ]);
@@ -264,10 +273,11 @@ describe('Today board', () => {
       { ...row('B', 'PRESENT', '09:00'), checkInLocation: { place: 'NONE', issue: 'UNAVAILABLE' } },
       { ...row('C', 'IN', '09:10'), checkInLocation: { place: 'OFFICE' } },
       row('D', 'IN', '09:15'),
+      { ...row('E', 'IN', '12:05'), checkInLocation: { place: 'REMOTE' } },
     ]);
     expect(c.outside).toBe(1);
     expect(c.noLocation).toBe(1);
-    expect(c.in).toBe(4);
+    expect(c.in).toBe(5);
   });
 
   it('counts someone late who is still working (IN with the late flag) as late', () => {
@@ -300,13 +310,13 @@ describe('checkButtonState', () => {
   it('shows the check-in time and offers a check-out', () => {
     expect(
       checkButtonState({ checkInAt: '2026-12-06T09:42:00', checkOutAt: null, canCheckIn: false, canCheckOut: true }),
-    ).toEqual({ kind: 'out', text: 'Checked in 9:42 · Check out', since: '9:42' });
+    ).toEqual({ kind: 'out', text: 'Checked in 9:42 AM · Check out', since: '9:42 AM' });
   });
 
   it('shows the day once checked out', () => {
     expect(
       checkButtonState({ checkInAt: '09:42', checkOutAt: '18:35', canCheckIn: false, canCheckOut: true }).text,
-    ).toBe('Done · 9:42–18:35');
+    ).toBe('Done · 9:42 AM–6:35 PM');
   });
 
   it('shows nothing when neither is possible', () => {
@@ -497,3 +507,54 @@ describe('attendance tabs', () => {
     expect(pickAttendanceTab('mine', [])).toBeNull();
   });
 });
+
+describe('12-hour time picking', () => {
+  it('splits HH:mm into hour, minutes and AM/PM', () => {
+    expect(toClock12('21:50')).toEqual({ hour: 9, minute: 50, pm: true });
+    expect(toClock12('09:05')).toEqual({ hour: 9, minute: 5, pm: false });
+    expect(toClock12('00:15')).toEqual({ hour: 12, minute: 15, pm: false });
+    expect(toClock12('12:00')).toEqual({ hour: 12, minute: 0, pm: true });
+    expect(toClock12('')).toBeNull();
+    expect(toClock12('25:00')).toBeNull();
+  });
+
+  it('puts them back together as HH:mm', () => {
+    expect(fromClock12({ hour: 9, minute: 50, pm: true })).toBe('21:50');
+    expect(fromClock12({ hour: 9, minute: 5, pm: false })).toBe('09:05');
+    expect(fromClock12({ hour: 12, minute: 15, pm: false })).toBe('00:15');
+    expect(fromClock12({ hour: 12, minute: 0, pm: true })).toBe('12:00');
+  });
+
+  it('goes round every minute of the day', () => {
+    for (let m = 0; m < 24 * 60; m += 1) {
+      const hhmm = `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+      const parts = toClock12(hhmm);
+      expect(parts && fromClock12(parts)).toBe(hhmm);
+    }
+  });
+});
+
+describe('a staff member\'s own hours', () => {
+  it('accepts both or neither', () => {
+    expect(staffHoursProblem('12:00', '21:00', 15)).toBeNull();
+    expect(staffHoursProblem('', '', 15)).toBeNull();
+    expect(staffHoursProblem('12:00', '', 15)).toMatch(/both/);
+    expect(staffHoursProblem('', '21:00', 15)).toMatch(/both/);
+  });
+
+  it('keeps the day within one day', () => {
+    expect(staffHoursProblem('21:00', '12:00', 15)).toMatch(/start before it ends/);
+    expect(staffHoursProblem('12:00', '12:00', 15)).toMatch(/start before it ends/);
+    expect(staffHoursProblem('23:50', '23:59', 15)).toMatch(/within the day/);
+    expect(staffHoursProblem('9:00', '18:00', 15)).toMatch(/like 9:30 AM/);
+  });
+
+  it('reads the hours next to a name', () => {
+    expect(ownHoursText('12:00', '21:00', false)).toBe('Own hours 12:00 PM–9:00 PM');
+    expect(ownHoursText('12:00', '21:00', true)).toBe('Own hours 12:00 PM–9:00 PM · Remote');
+    expect(ownHoursText(null, null, true)).toBe('Remote');
+    expect(ownHoursText(null, null, false)).toBe('');
+    expect(ownHoursText(undefined, undefined, undefined)).toBe('');
+  });
+});
+

@@ -32,7 +32,7 @@ export const CheckInButton: React.FC = () => {
   const isSuperAdmin = useIsSuperAdmin();
   const { can, ready } = usePermissions();
   const allowed = !isSuperAdmin && ready && can('attendance.mark');
-  const { data: today } = useGetMyTodayQuery(undefined, {
+  const { data: today, refetch } = useGetMyTodayQuery(undefined, {
     skip: !allowed,
     pollingInterval: FIVE_MINUTES,
     refetchOnFocus: true,
@@ -57,7 +57,8 @@ export const CheckInButton: React.FC = () => {
     if (action === 'in') {
       try {
         const t = await checkIn(where).unwrap();
-        const late = t.status === 'LATE' || t.late === true ? ` — late, the office opens at ${fmtClock(t.officeStart)}` : '';
+        const opens = t.ownHours ? 'your day starts at' : 'the office opens at';
+        const late = t.status === 'LATE' || t.late === true ? ` — late, ${opens} ${fmtClock(t.officeStart)}` : '';
         toast.success(`Checked in at ${fmtClock(t.checkInAt)}${placeToast(t.checkInLocation)}${late}`);
       } catch (e) {
         toast.error(errorText(e, 'Could not check in'));
@@ -73,9 +74,28 @@ export const CheckInButton: React.FC = () => {
     }
   };
 
-  /** Asks the phone first; without an answer, asks the person to turn GPS on. */
+  /**
+   * Asks the phone first; without an answer, asks the person to turn GPS on. Someone who works
+   * remotely is not asked: their check-ins are "Remote" wherever they are.
+   */
   const locateThen = async (action: 'in' | 'out') => {
     setLocating(action);
+    if (today.remote) {
+      // The flag may have been turned off since the screen last asked: ask again before skipping GPS.
+      // If that fails, ask the phone as for anyone (the server still marks a remote person Remote).
+      let stillRemote = false;
+      try {
+        const fresh = await refetch();
+        stillRemote = !!(fresh.isSuccess && fresh.data?.remote);
+      } catch {
+        stillRemote = false;
+      }
+      if (stillRemote) {
+        setLocating(null);
+        await send(action, {});
+        return;
+      }
+    }
     const fix = await getPhoneLocation();
     setLocating(null);
     const issue = fixIssue(fix);
@@ -167,7 +187,9 @@ export const CheckInButton: React.FC = () => {
               ? `You checked out at ${fmtClock(today.checkOutAt)}. Check out again now? The later time counts.`
               : `Checked in at ${fmtClock(today.checkInAt)}. Check out now? The time is taken from the office clock.`}
           </p>
-          <p className="text-[12px] text-text-500 mb-3">Your phone's location is taken with the check-out.</p>
+          {!today.remote && (
+            <p className="text-[12px] text-text-500 mb-3">Your phone's location is taken with the check-out.</p>
+          )}
           <TextArea
             label="Note (optional)"
             rows={2}

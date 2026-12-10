@@ -80,7 +80,8 @@ export function MyAttendanceTab({ canMark, canLeave }: { canMark: boolean; canLe
                   )}
                 </div>
                 <div className="text-[12px] text-text-500">
-                  Office {fmtClock(today.officeStart)}–{fmtClock(today.officeEnd)}
+                  {today.ownHours ? 'Your hours' : 'Office'} {fmtClock(today.officeStart)}–{fmtClock(today.officeEnd)}
+                  {today.remote ? ' · Remote' : ''}
                 </div>
                 <div className="flex-1" />
                 <CheckInButton />
@@ -172,8 +173,10 @@ function MyMonth({ currentMonth }: { currentMonth: string }) {
                     <span className="text-[11.5px] font-semibold text-text-900 tabular-nums">{dayOfMonth(date)}</span>
                     <span className="text-[11px] font-bold">{m.code}</span>
                     {day?.checkInAt && (
-                      <span className="hidden sm:block text-[10.5px] text-text-700 tabular-nums mt-auto">
-                        {fmtSpan(day.checkInAt, day.checkOutAt)}
+                      // In and out on their own lines: 12-hour times side by side do not fit a day's cell.
+                      <span className="hidden sm:block text-[10.5px] leading-[1.25] text-text-700 tabular-nums mt-auto whitespace-nowrap">
+                        <span className="block">{fmtClock(day.checkInAt)}</span>
+                        <span className="block">{fmtClock(day.checkOutAt) || '–'}</span>
                       </span>
                     )}
                   </button>

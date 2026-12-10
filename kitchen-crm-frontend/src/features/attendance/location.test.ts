@@ -190,6 +190,8 @@ describe('how a location reads', () => {
       st: 'lost',
       title: 'Without a location: location was blocked on the phone',
     });
+    expect(placeMeta({ place: 'REMOTE' })).toMatchObject({ label: 'Remote', title: 'Works remotely' });
+    expect(placeMeta({ place: 'REMOTE', latitude: 24.45, longitude: 54.38, accuracyMeters: 20 })?.title).toMatch(/map/);
     expect(placeMeta(null)).toBeNull();
     expect(placeMeta({ place: 'SOMETHING_NEW' })).toBeNull();
   });
@@ -207,6 +209,7 @@ describe('how a location reads', () => {
     expect(placeFlag({ place: 'NONE' })).toBe('none');
     expect(placeFlag({ place: 'OFFICE' })).toBeNull();
     expect(placeFlag({ place: 'NO_OFFICE' })).toBeNull();
+    expect(placeFlag({ place: 'REMOTE' })).toBeNull();
     expect(placeFlag(undefined)).toBeNull();
   });
 
@@ -214,6 +217,7 @@ describe('how a location reads', () => {
     expect(placeToast({ place: 'OFFICE' })).toBe(' · at the office');
     expect(placeToast({ place: 'OUTSIDE', distanceMeters: 1500 })).toBe(' · outside the office (1.5 km away)');
     expect(placeToast({ place: 'NONE' })).toBe(' · without location');
+    expect(placeToast({ place: 'REMOTE' })).toBe(' · remote');
     expect(placeToast({ place: 'NO_OFFICE' })).toBe('');
     expect(placeToast(null)).toBe('');
   });

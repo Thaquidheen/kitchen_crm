@@ -19,6 +19,8 @@ import type {
   OfficeLocationBody,
   TodayRow,
   CorrectRecordBody,
+  StaffHours,
+  StaffHoursBody,
 } from './types';
 
 const unwrap = <T,>(fallback: string) => (r: ApiResponse<T>): T => {
@@ -36,6 +38,7 @@ const ME = { type: 'Attendance', id: 'ME' } as const;
 const BOARD = { type: 'Attendance', id: 'BOARD' } as const;
 const LEAVE = { type: 'Attendance', id: 'LEAVE' } as const;
 const SETTINGS = { type: 'Attendance', id: 'SETTINGS' } as const;
+const STAFF_HOURS = { type: 'Attendance', id: 'STAFF_HOURS' } as const;
 
 export const attendanceAPI = api.injectEndpoints({
   endpoints: (builder) => ({
@@ -141,6 +144,17 @@ export const attendanceAPI = api.injectEndpoints({
       // Every check-in is compared with it when shown, so the board and the register change too.
       invalidatesTags: [SETTINGS, ME, BOARD],
     }),
+    getStaffHours: builder.query<StaffHours[], void>({
+      query: () => '/attendance/staff-hours',
+      transformResponse: (r: ApiResponse<StaffHours[]>) => unwrap<StaffHours[]>('Failed to load staff hours')(r) ?? [],
+      providesTags: [STAFF_HOURS],
+    }),
+    saveStaffHours: builder.mutation<StaffHours[], StaffHoursBody>({
+      query: (body) => ({ url: '/attendance/staff-hours', method: 'PUT', body }),
+      transformResponse: (r: ApiResponse<StaffHours[]>) => unwrap<StaffHours[]>('Could not save the hours')(r) ?? [],
+      // Someone's own hours change whether they are late, not in yet or absent, everywhere.
+      invalidatesTags: [STAFF_HOURS, ME, BOARD],
+    }),
     // Both answer with the whole settings (rules, start date and the holiday list as it now stands).
     addHoliday: builder.mutation<AttendanceSettings, { date: string; name: string }>({
       query: (body) => ({ url: '/attendance/holidays', method: 'POST', body }),
@@ -175,6 +189,8 @@ export const {
   useSaveOfficeLocationMutation,
   useAddHolidayMutation,
   useDeleteHolidayMutation,
+  useGetStaffHoursQuery,
+  useSaveStaffHoursMutation,
 } = attendanceAPI;
 
 /**

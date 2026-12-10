@@ -107,4 +107,32 @@ class AttendanceLocationTest {
         assertEquals(2, t.getOutsideOffice());
         assertEquals(1, t.getNoLocation());
     }
+
+    // ---------------------------------------------------------------- remote
+
+    @Test
+    void aRemoteCheckInIsRemoteAndIsNotCounted() {
+        AttendanceRecord r = record();
+        r.setCheckInLocationIssue("REMOTE");
+        LocationDto l = AttendanceService.checkInLocation(r, OFFICE);
+        assertEquals("REMOTE", l.getPlace());
+        assertNull(l.getLatitude());
+        assertNull(l.getDistanceMeters());
+        assertNull(l.getIssue());
+        AttendanceTotalsDto t = new AttendanceTotalsDto();
+        AttendanceService.countPlace(t, l);
+        assertEquals(0, t.getOutsideOffice());
+        assertEquals(0, t.getNoLocation());
+    }
+
+    @Test
+    void anOrdinaryCheckInWithoutALocationIsStillNoLocation() {
+        AttendanceRecord r = record();
+        r.setCheckInLocationIssue("NOT_SENT");
+        LocationDto l = AttendanceService.checkInLocation(r, OFFICE);
+        assertEquals("NONE", l.getPlace());
+        AttendanceTotalsDto t = new AttendanceTotalsDto();
+        AttendanceService.countPlace(t, l);
+        assertEquals(1, t.getNoLocation());
+    }
 }

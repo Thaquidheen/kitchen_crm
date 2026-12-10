@@ -44,6 +44,8 @@ class AttendanceRulesInterceptorTest {
         assertNull(PermissionInterceptor.needed("GET", BASE + "/settings"));
         assertNull(PermissionInterceptor.needed("PUT", BASE + "/settings"));
         assertNull(PermissionInterceptor.needed("PUT", BASE + "/settings/office-location"));
+        assertNull(PermissionInterceptor.needed("GET", BASE + "/staff-hours"));
+        assertNull(PermissionInterceptor.needed("PUT", BASE + "/staff-hours"));
         assertNull(PermissionInterceptor.needed("POST", BASE + "/holidays"));
         assertNull(PermissionInterceptor.needed("DELETE", BASE + "/holidays/3"));
     }
@@ -55,5 +57,7 @@ class AttendanceRulesInterceptorTest {
         assertEquals(Permission.ATTENDANCE_REGISTER, PermissionInterceptor.needed("GET", BASE + "/me/today/extra"));
         assertEquals(Permission.ATTENDANCE_REGISTER, PermissionInterceptor.needed("PUT", BASE + "/settings/other"));
         assertEquals(Permission.ATTENDANCE_REGISTER, PermissionInterceptor.needed("PUT", BASE + "/settings/office-location/x"));
+        assertEquals(Permission.ATTENDANCE_REGISTER, PermissionInterceptor.needed("PUT", BASE + "/staff-hours/5"));
+        assertEquals(Permission.ATTENDANCE_REGISTER, PermissionInterceptor.needed("GET", BASE + "/staff-hours/x"));
     }
 }
