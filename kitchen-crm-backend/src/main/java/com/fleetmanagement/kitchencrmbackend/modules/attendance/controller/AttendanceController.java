@@ -16,6 +16,7 @@ import com.fleetmanagement.kitchencrmbackend.modules.attendance.dto.OfficeLocati
 import com.fleetmanagement.kitchencrmbackend.modules.attendance.dto.RegisterDto;
 import com.fleetmanagement.kitchencrmbackend.modules.attendance.dto.StaffHoursDto;
 import com.fleetmanagement.kitchencrmbackend.modules.attendance.dto.StaffHoursRequest;
+import com.fleetmanagement.kitchencrmbackend.modules.attendance.dto.StaffPickDto;
 import com.fleetmanagement.kitchencrmbackend.modules.attendance.dto.TodayBoardRowDto;
 import com.fleetmanagement.kitchencrmbackend.modules.attendance.export.AttendanceRegisterExcel;
 import com.fleetmanagement.kitchencrmbackend.modules.attendance.service.AttendanceService;
@@ -164,6 +165,27 @@ public class AttendanceController {
         return respond(leaveService.decide(id, body, user));
     }
 
+    /** Leave for a staff member (body.userId), approved at once by whoever may approve leave. */
+    @PostMapping("/leave/record")
+    public ResponseEntity<ApiResponse<LeaveRequestDto>> recordLeave(@RequestBody(required = false) LeaveAskRequest body,
+                                                                    @AuthenticationPrincipal UserPrincipal user) {
+        return respond(leaveService.record(body, user));
+    }
+
+    /** Approved leave taken back by whoever may approve leave: a recording or an approval that was a mistake. */
+    @PutMapping("/leave/{id}/revoke")
+    public ResponseEntity<ApiResponse<LeaveRequestDto>> revokeLeave(@PathVariable Long id,
+                                                                    @RequestBody(required = false) LeaveDecisionRequest body,
+                                                                    @AuthenticationPrincipal UserPrincipal user) {
+        return respond(leaveService.revoke(id, body, user));
+    }
+
+    /** Whom leave can be recorded for. */
+    @GetMapping("/leave/staff")
+    public ResponseEntity<ApiResponse<List<StaffPickDto>>> leaveStaff() {
+        return ResponseEntity.ok(ApiResponse.success(leaveService.staffForLeave()));
+    }
+
     // ---- rules and holidays
 
     /**
@@ -197,7 +219,7 @@ public class AttendanceController {
         return respond(settingsService.saveOfficeLocation(body));
     }
 
-    // ---- staff with their own hours, or who work remotely
+    // ---- staff with rules of their own: hours, remote work, days off, paid leave
 
     @GetMapping("/staff-hours")
     @PreAuthorize("hasRole('SUPER_ADMIN')")

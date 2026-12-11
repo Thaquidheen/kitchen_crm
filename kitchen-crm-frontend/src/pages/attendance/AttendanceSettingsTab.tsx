@@ -1,8 +1,9 @@
 /**
  * "Settings" (administrator only): the day attendance started, office hours, when a check-in counts
- * as late, how short a day is a half day, the weekly off, the holidays, and where the office is
- * (check-ins further away show as outside the office). Every day is worked out from these when it
- * is read, so a change here also changes how past days read.
+ * as late, how short a day is a half day, the weekly off, the paid leave days a month, the
+ * holidays, where the office is (check-ins further away show as outside the office), and the rules
+ * of their own some staff have (hours, weekly off, paid leave days, remote). Every day is worked
+ * out from these when it is read, so a change here also changes how past days read.
  */
 import React, { useState } from 'react';
 import toast from 'react-hot-toast';
@@ -25,11 +26,15 @@ import {
   DEFAULT_RULES,
   fmtClock,
   fmtDate,
-  ownHoursText,
+  fmtDays,
+  MAX_PAID_LEAVE_DAYS,
+  ownRulesText,
+  paidLeaveProblem,
   rulesProblem,
   staffHoursProblem,
   startDateProblem,
   toHHmm,
+  toNumber,
 } from '@/features/attendance/attendanceRules';
 import type { AttendanceRules, AttendanceSettings, DayOfWeekName, Holiday, StaffHours } from '@/features/attendance/types';
 import { FIELD, Panel } from '@/features/attendance/components/MonthSwitcher';
@@ -50,6 +55,36 @@ import {
 
 const LABEL = 'flex flex-col gap-1 text-[12px] text-text-700';
 
+/**
+ * The seven days as tick chips, for the office's weekly off and for someone's own. The list is
+ * kept in Monday-to-Sunday order whatever order the days were ticked in.
+ */
+function DayChips({ value, onChange }: { value: DayOfWeekName[]; onChange: (days: DayOfWeekName[]) => void }) {
+  const toggle = (d: DayOfWeekName) =>
+    onChange(DAYS_OF_WEEK.filter((x) => (x === d ? !value.includes(d) : value.includes(x))));
+  return (
+    <div className="flex flex-wrap gap-2">
+      {DAYS_OF_WEEK.map((d) => {
+        const on = value.includes(d);
+        return (
+          <label
+            key={d}
+            className="inline-flex items-center gap-1.5 px-2.5 h-[32px] rounded-[9px] border text-[12.5px] text-text-900 cursor-pointer"
+            style={
+              on
+                ? { borderColor: 'var(--color-primary-600)', background: 'color-mix(in oklab, var(--color-primary-600) 16%, transparent)' }
+                : { borderColor: 'var(--color-background-600)' }
+            }
+          >
+            <input type="checkbox" checked={on} onChange={() => toggle(d)} />
+            {dayOfWeekLabel(d)}
+          </label>
+        );
+      })}
+    </div>
+  );
+}
+
 export function AttendanceSettingsTab() {
   const { data, isLoading, isError } = useGetAttendanceSettingsQuery();
 
@@ -64,7 +99,7 @@ export function AttendanceSettingsTab() {
     <div className="grid gap-4 lg:grid-cols-2 items-start">
       {/* Keyed on what is saved, so the form starts again from the server's answer after every save. */}
       <RulesForm
-        key={`${data.startDate}|${data.officeStart}|${data.officeEnd}|${data.lateAfterMinutes}|${data.halfDayHours}|${(data.weeklyOff ?? []).join(',')}`}
+        key={`${data.startDate}|${data.officeStart}|${data.officeEnd}|${data.lateAfterMinutes}|${data.halfDayHours}|${(data.weeklyOff ?? []).join(',')}|${data.paidLeaveDays ?? ''}`}
         saved={data}
       />
       <Holidays holidays={data.holidays ?? []} />
@@ -84,15 +119,12 @@ function RulesForm({ saved }: { saved: AttendanceSettings }) {
   // Numbers are typed as text so a half-typed value does not jump back to 0.
   const [lateText, setLateText] = useState(String(saved.lateAfterMinutes ?? DEFAULT_RULES.lateAfterMinutes));
   const [halfText, setHalfText] = useState(String(saved.halfDayHours ?? DEFAULT_RULES.halfDayHours));
+  const [paidText, setPaidText] = useState(String(saved.paidLeaveDays ?? DEFAULT_RULES.paidLeaveDays));
   const [weeklyOff, setWeeklyOff] = useState<DayOfWeekName[]>(saved.weeklyOff ?? []);
   const [startDate, setStartDate] = useState(saved.startDate ?? '');
 
-  // Kept in Monday-to-Sunday order whatever order they were ticked in.
-  const toggleDay = (d: DayOfWeekName) =>
-    setWeeklyOff((w) => DAYS_OF_WEEK.filter((x) => (x === d ? !w.includes(d) : w.includes(x))));
-
   const submit = async () => {
-    if (lateText.trim() === '' || halfText.trim() === '') {
+    if (lateText.trim() === '' || halfText.trim() === '' || paidText.trim() === '') {
       toast.error('Fill in every rule');
       return;
     }
@@ -101,6 +133,7 @@ function RulesForm({ saved }: { saved: AttendanceSettings }) {
       officeEnd,
       lateAfterMinutes: Number(lateText),
       halfDayHours: Number(halfText),
+      paidLeaveDays: Number(paidText),
       weeklyOff,
       // The server keeps an unchanged automatic start following the first check-in.
       startDate,
@@ -172,32 +205,29 @@ function RulesForm({ saved }: { saved: AttendanceSettings }) {
               onChange={(e) => setHalfText(e.target.value)}
             />
           </label>
+          <label className={LABEL}>
+            Paid leave days a month
+            <input
+              type="number"
+              min={0}
+              max={MAX_PAID_LEAVE_DAYS}
+              step={0.5}
+              inputMode="decimal"
+              className={FIELD}
+              value={paidText}
+              onChange={(e) => setPaidText(e.target.value)}
+            />
+          </label>
         </div>
         <div className="text-[12px] text-text-500">
           A check-in more than {lateText || '0'} minutes after {fmtClock(officeStart) || '—'} counts as late; a day with fewer
-          than {halfText || '0'} hours between check-in and check-out counts as a half day.
+          than {halfText || '0'} hours between check-in and check-out counts as a half day. Each person gets{' '}
+          {paidText || '0'} paid leave {Number(paidText) === 1 ? 'day' : 'days'} a month: approved leave on working days is
+          paid while they last, then it is leave without pay (LOP). Unused days lapse with the month.
         </div>
         <div>
           <div className="text-[12px] text-text-700 mb-1.5">Weekly off</div>
-          <div className="flex flex-wrap gap-2">
-            {DAYS_OF_WEEK.map((d) => {
-              const on = weeklyOff.includes(d);
-              return (
-                <label
-                  key={d}
-                  className="inline-flex items-center gap-1.5 px-2.5 h-[32px] rounded-[9px] border text-[12.5px] text-text-900 cursor-pointer"
-                  style={
-                    on
-                      ? { borderColor: 'var(--color-primary-600)', background: 'color-mix(in oklab, var(--color-primary-600) 16%, transparent)' }
-                      : { borderColor: 'var(--color-background-600)' }
-                  }
-                >
-                  <input type="checkbox" checked={on} onChange={() => toggleDay(d)} />
-                  {dayOfWeekLabel(d)}
-                </label>
-              );
-            })}
-          </div>
+          <DayChips value={weeklyOff} onChange={setWeeklyOff} />
         </div>
         <div className="flex justify-end">
           <Button onClick={submit} isLoading={saving}>
@@ -476,28 +506,38 @@ function OfficeLocation({ saved }: { saved: AttendanceSettings }) {
   );
 }
 
-/* ---------- Staff with their own hours, or who work remotely ---------- */
+/* ---------- Staff with rules of their own ---------- */
 
 function StaffHoursPanel({ settings }: { settings: AttendanceSettings }) {
   const { data: rows, isLoading, isError } = useGetStaffHoursQuery();
   return (
-    <Panel title="Staff hours" className="lg:col-span-2">
+    <Panel title="Staff rules" className="lg:col-span-2">
       <div className="px-4 pt-3 text-[12px] text-text-500">
-        For someone who does not keep the office hours, for example working from abroad: their own start and end of
-        the day, on the office clock (India time). Late, half day, the weekly off and the holidays stay the office&apos;s.
-        Remote: their check-ins show as &quot;Remote&quot;, they are not asked for a location and never counted as
-        outside the office.
+        For someone who does not follow the office rules, for example working from abroad, on a different week or
+        with a different leave deal: their own start and end of the day (on the office clock, India time), their own
+        weekly off days, their own number of paid leave days a month, and Remote (their check-ins show as
+        &quot;Remote&quot;, they are not asked for a location and never counted as outside the office). Late minutes,
+        half-day hours and the holidays stay the office&apos;s; anything not set here follows the office.
       </div>
       {isError ? (
-        <div className="px-4 py-6 text-[13px] text-text-700">Staff hours could not be loaded.</div>
+        <div className="px-4 py-6 text-[13px] text-text-700">Staff rules could not be loaded.</div>
       ) : isLoading || !rows ? (
         <div className="px-4 py-6 text-[13px] text-text-500">Loading…</div>
       ) : rows.length === 0 ? (
         <div className="px-4 py-6 text-[13px] text-text-500">No active staff.</div>
       ) : (
-        <div className="divide-y divide-background-600 mt-2">
+        <div
+          key={`${settings.officeStart}|${settings.officeEnd}|${(settings.weeklyOff ?? []).join(',')}|${settings.paidLeaveDays ?? ''}`}
+          className="divide-y divide-background-600 mt-2"
+        >
+          {/* Keyed on everything saved, so a row starts again from the server's answer after every save; a row with
+              nothing of its own starts its editor from the office rules, so new office rules start every row again too. */}
           {rows.map((r) => (
-            <StaffHoursRow key={`${r.userId}|${r.workStart ?? ''}|${r.workEnd ?? ''}|${r.remote}`} row={r} settings={settings} />
+            <StaffHoursRow
+              key={`${r.userId}|${r.workStart ?? ''}|${r.workEnd ?? ''}|${r.remote}|${(r.weeklyOff ?? 'office').toString()}|${r.paidLeaveDays ?? ''}`}
+              row={r}
+              settings={settings}
+            />
           ))}
         </div>
       )}
@@ -505,29 +545,86 @@ function StaffHoursPanel({ settings }: { settings: AttendanceSettings }) {
   );
 }
 
+/** "Office rules (9:30 AM–6:30 PM · off Sunday · 2 paid leave days)": what someone with nothing of their own follows. */
+const officeRulesText = (s: AttendanceSettings): string => {
+  const off = (s.weeklyOff ?? []).map(dayOfWeekLabel).join(', ');
+  const paid = s.paidLeaveDays ?? DEFAULT_RULES.paidLeaveDays;
+  return `Office rules (${fmtClock(s.officeStart)}–${fmtClock(s.officeEnd)} · ${off ? `off ${off}` : 'no weekly off'} · ${fmtDays(paid)} paid leave day${toNumber(paid) === 1 ? '' : 's'})`;
+};
+
 function StaffHoursRow({ row, settings }: { row: StaffHours; settings: AttendanceSettings }) {
   const [save, { isLoading: saving }] = useSaveStaffHoursMutation();
   const [editing, setEditing] = useState(false);
   const hasOwn = !!(row.workStart && row.workEnd);
+  // An empty list is a rule of its own (no day off); only null means the office's days.
+  const hasOwnOff = Array.isArray(row.weeklyOff);
+  const hasOwnPaid = row.paidLeaveDays !== null && row.paidLeaveDays !== undefined;
+  // A new rule starts from the office's, to be moved from there.
+  const initialStart = toHHmm(row.workStart) || toHHmm(settings.officeStart) || DEFAULT_RULES.officeStart;
+  const initialEnd = toHHmm(row.workEnd) || toHHmm(settings.officeEnd) || DEFAULT_RULES.officeEnd;
+  const initialDays = row.weeklyOff ?? settings.weeklyOff ?? [];
+  const initialPaid = String(row.paidLeaveDays ?? settings.paidLeaveDays ?? DEFAULT_RULES.paidLeaveDays);
   const [own, setOwn] = useState(hasOwn);
-  // A new range starts from the office hours, to be moved from there.
-  const [start, setStart] = useState(toHHmm(row.workStart) || toHHmm(settings.officeStart) || DEFAULT_RULES.officeStart);
-  const [end, setEnd] = useState(toHHmm(row.workEnd) || toHHmm(settings.officeEnd) || DEFAULT_RULES.officeEnd);
+  const [start, setStart] = useState(initialStart);
+  const [end, setEnd] = useState(initialEnd);
+  const [ownOff, setOwnOff] = useState(hasOwnOff);
+  const [days, setDays] = useState<DayOfWeekName[]>(initialDays);
+  const [ownPaid, setOwnPaid] = useState(hasOwnPaid);
+  const [paidText, setPaidText] = useState(initialPaid);
   const [remote, setRemote] = useState(!!row.remote);
-  const current = ownHoursText(row.workStart, row.workEnd, row.remote);
+  const current = ownRulesText({
+    workStart: row.workStart,
+    workEnd: row.workEnd,
+    remote: row.remote,
+    ownWeeklyOff: row.weeklyOff,
+    ownPaidLeaveDays: row.paidLeaveDays,
+  });
+
+  const cancel = () => {
+    setEditing(false);
+    setOwn(hasOwn);
+    setStart(initialStart);
+    setEnd(initialEnd);
+    setOwnOff(hasOwnOff);
+    setDays(initialDays);
+    setOwnPaid(hasOwnPaid);
+    setPaidText(initialPaid);
+    setRemote(!!row.remote);
+  };
+
+  /** What is refused before asking the server; null when it all looks fine. */
+  const firstProblem = (): string | null => {
+    if (own) {
+      const hours = staffHoursProblem(start, end, settings.lateAfterMinutes ?? DEFAULT_RULES.lateAfterMinutes);
+      if (hours) {return hours;}
+    }
+    if (ownOff && days.length >= 7) {return 'At least one day of the week must be a working day';}
+    if (ownPaid) {
+      if (paidText.trim() === '') {return 'Give the number of paid leave days, like 2 or 1.5';}
+      return paidLeaveProblem(paidText);
+    }
+    return null;
+  };
 
   const submit = async () => {
-    const problem = own ? staffHoursProblem(start, end, settings.lateAfterMinutes ?? DEFAULT_RULES.lateAfterMinutes) : null;
+    const problem = firstProblem();
     if (problem) {
       toast.error(problem);
       return;
     }
     try {
-      await save({ userId: row.userId, workStart: own ? start : null, workEnd: own ? end : null, remote }).unwrap();
+      await save({
+        userId: row.userId,
+        workStart: own ? start : null,
+        workEnd: own ? end : null,
+        remote,
+        weeklyOff: ownOff ? days : null,
+        paidLeaveDays: ownPaid ? Number(paidText) : null,
+      }).unwrap();
       setEditing(false);
-      toast.success(own || remote ? `${row.name}'s hours saved` : `${row.name} keeps the office hours`);
+      toast.success(own || remote || ownOff || ownPaid ? `${row.name}'s rules saved` : `${row.name} follows the office rules`);
     } catch (e) {
-      toast.error(errorText(e, 'Could not save the hours'));
+      toast.error(errorText(e, 'Could not save the rules'));
     }
   };
 
@@ -539,7 +636,7 @@ function StaffHoursRow({ row, settings }: { row: StaffHours; settings: Attendanc
           {row.staffTypeLabel && <div className="text-[11.5px] text-text-500">{row.staffTypeLabel}</div>}
         </div>
         <div className={`text-[12.5px] ${current ? 'text-text-900 font-medium' : 'text-text-500'}`}>
-          {current || `Office hours (${fmtClock(settings.officeStart)}–${fmtClock(settings.officeEnd)})`}
+          {current || officeRulesText(settings)}
         </div>
         <div className="flex-1" />
         {!editing && (
@@ -567,22 +664,42 @@ function StaffHoursRow({ row, settings }: { row: StaffHours; settings: Attendanc
             </div>
           )}
           <label className="flex items-center gap-2 text-[13px] text-text-900">
+            <input type="checkbox" checked={ownOff} onChange={() => setOwnOff((v) => !v)} />
+            Own weekly off
+          </label>
+          {ownOff && (
+            <div className="pl-6 space-y-1.5">
+              <DayChips value={days} onChange={setDays} />
+              <div className="text-[12px] text-text-500">None ticked: every day is a working day.</div>
+            </div>
+          )}
+          <label className="flex items-center gap-2 text-[13px] text-text-900">
+            <input type="checkbox" checked={ownPaid} onChange={() => setOwnPaid((v) => !v)} />
+            Own paid leave days a month
+          </label>
+          {ownPaid && (
+            <div className="pl-6">
+              <label className={`${LABEL} max-w-[160px]`}>
+                Days a month
+                <input
+                  type="number"
+                  min={0}
+                  max={MAX_PAID_LEAVE_DAYS}
+                  step={0.5}
+                  inputMode="decimal"
+                  className={FIELD}
+                  value={paidText}
+                  onChange={(e) => setPaidText(e.target.value)}
+                />
+              </label>
+            </div>
+          )}
+          <label className="flex items-center gap-2 text-[13px] text-text-900">
             <input type="checkbox" checked={remote} onChange={() => setRemote((v) => !v)} />
             Works remotely (not asked for a location, shown as &quot;Remote&quot;)
           </label>
           <div className="flex items-center gap-2 justify-end">
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => {
-                setEditing(false);
-                setOwn(hasOwn);
-                setStart(toHHmm(row.workStart) || toHHmm(settings.officeStart) || DEFAULT_RULES.officeStart);
-                setEnd(toHHmm(row.workEnd) || toHHmm(settings.officeEnd) || DEFAULT_RULES.officeEnd);
-                setRemote(!!row.remote);
-              }}
-              disabled={saving}
-            >
+            <Button variant="ghost" size="sm" onClick={cancel} disabled={saving}>
               Cancel
             </Button>
             <Button size="sm" onClick={submit} isLoading={saving}>

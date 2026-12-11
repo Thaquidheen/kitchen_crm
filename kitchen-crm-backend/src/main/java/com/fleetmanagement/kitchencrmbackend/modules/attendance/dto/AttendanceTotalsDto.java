@@ -19,9 +19,16 @@ public class AttendanceTotalsDto {
     /** Days checked in late, of the days worked. */
     private int late;
     private int halfDay;
+    /** Working days without a check-in or approved leave: loss of pay. */
     private int absent;
+    /** Full days of approved leave that are paid (within the month's paid leave days). */
     private int leave;
+    /** Half days of approved leave that are paid. */
     private int halfLeave;
+    /** Full days of approved leave without pay: the month's paid leave days were used up. */
+    private int unpaidLeave;
+    /** Half days of approved leave without pay. */
+    private int unpaidHalfLeave;
     private int holiday;
     private int weeklyOff;
     /** Past days with a check-in and no check-out, of the full days worked. */
@@ -32,4 +39,12 @@ public class AttendanceTotalsDto {
     private int outsideOffice;
     /** Check-ins of the month done without a location. */
     private int noLocation;
+    /** The month's paid leave days under the person's rules (the office's, or their own). */
+    private BigDecimal paidLeaveDays = BigDecimal.ZERO;
+    /** Paid leave taken in the month, in days: leave + half of halfLeave. */
+    private BigDecimal paidLeaveTaken = BigDecimal.ZERO;
+    /** Paid leave still left in the month, in days. */
+    private BigDecimal paidLeaveLeft = BigDecimal.ZERO;
+    /** Days without pay: absent + unpaidLeave + half of unpaidHalfLeave. */
+    private BigDecimal lossOfPayDays = BigDecimal.ZERO;
 }

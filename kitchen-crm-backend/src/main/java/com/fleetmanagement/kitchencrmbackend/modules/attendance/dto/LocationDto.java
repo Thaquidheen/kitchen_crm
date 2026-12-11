@@ -26,4 +26,9 @@ public class LocationDto {
     private String place;
     /** Why there is no location (place NONE): DENIED, UNAVAILABLE, TIMEOUT, UNSUPPORTED, NOT_SENT, INVALID. */
     private String issue;
+    /**
+     * The place in words ("MG Road, Kochi, India"), looked up from the position with OpenStreetMap;
+     * null without a position or while the lookup has not succeeded.
+     */
+    private String address;
 }

@@ -1,6 +1,9 @@
 /**
- * "My attendance": the signed-in staff member's own month (a calendar coloured by status, with
- * their totals) and, when allowed, their leave — ask for it and see or take back their requests.
+ * "My attendance": the signed-in staff member's own month (a calendar coloured by status, their
+ * totals and how much of the month's paid leave is used up) and, when allowed, their leave — ask
+ * for it and see or take back their requests, each with how much of it is paid. A picked day
+ * shows where it was checked in and out from and, for a leave day, whether it was paid or is
+ * leave without pay.
  */
 import { useMemo, useState } from 'react';
 import toast from 'react-hot-toast';
@@ -22,21 +25,27 @@ import {
   dayOfMonth,
   fmtClock,
   fmtDate,
+  fmtDays,
   fmtHours,
   fmtRange,
   fmtSpan,
+  fmtTotal,
   leaveDays,
   leaveProblem,
   monthOf,
+  paidLeaveBalanceText,
+  paidLeaveText,
   statusMeta,
   stColours,
+  toNumber,
   TOTAL_COLUMNS,
 } from '@/features/attendance/attendanceRules';
 import type { AttendanceDay, LeaveRequest } from '@/features/attendance/types';
 import { CheckInButton } from '@/features/attendance/components/CheckInButton';
 import { FIELD, MonthSwitcher, Panel } from '@/features/attendance/components/MonthSwitcher';
 import { LeaveStatusPill, StatusLegend, StatusPill } from '@/features/attendance/components/StatusPill';
-import { PlaceBadge } from '@/features/attendance/components/PlaceBadge';
+import { PlaceAttribution, PlaceBadge } from '@/features/attendance/components/PlaceBadge';
+import { anyAddress } from '@/features/attendance/location';
 
 const WEEK_HEAD = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
@@ -91,7 +100,7 @@ export function MyAttendanceTab({ canMark, canLeave }: { canMark: boolean; canLe
           <MyMonth key={currentMonth} currentMonth={currentMonth} />
         </>
       )}
-      {canLeave && <MyLeave todayDate={todayDate} />}
+      {canLeave && <MyLeave todayDate={todayDate} canMark={canMark} />}
     </div>
   );
 }
@@ -107,7 +116,12 @@ function MyMonth({ currentMonth }: { currentMonth: string }) {
     return m;
   }, [data]);
   const totals = data?.totals ?? countTotals(data?.days ?? []);
+  // '' while the server has not said how much paid leave the month has (the fallback totals do not know).
+  const balance = paidLeaveBalanceText(totals);
+  const lossOfPay = toNumber(totals.lossOfPayDays) ?? 0;
   const picked = selected ? byDate.get(selected) : undefined;
+  const paidLeaveDay = picked?.status === 'LEAVE' || picked?.status === 'HALF_LEAVE';
+  const unpaidLeaveDay = picked?.status === 'LEAVE_UNPAID' || picked?.status === 'HALF_LEAVE_UNPAID';
 
   return (
     <Panel
@@ -130,20 +144,37 @@ function MyMonth({ currentMonth }: { currentMonth: string }) {
           <div className="text-[13px] text-text-500 py-6 text-center">Loading…</div>
         ) : (
           <>
-            {/* Totals */}
-            <div className="flex flex-wrap gap-2">
-              {TOTAL_COLUMNS.map((c) => (
-                <div
-                  key={c.key}
-                  title={c.title}
-                  className="px-3 py-1.5 rounded-[10px] bg-background-700 border border-background-600 text-[12px]"
-                >
-                  <span className="text-text-500">{c.title.split(' (')[0]}</span>{' '}
-                  <span className="font-semibold text-text-900 tabular-nums">
-                    {c.key === 'hours' ? fmtHours(totals.hours) : (totals[c.key] ?? 0)}
-                  </span>
+            {/* Totals, with the month's paid leave above them when the server has sent it */}
+            <div className="space-y-2">
+              {balance && (
+                <div className="rounded-[10px] bg-background-700 border border-background-600 px-3 py-2 text-[12.5px] text-text-700">
+                  <span className="text-text-500">Paid leave this month:</span>{' '}
+                  <span className="font-semibold text-text-900">{balance}</span>
+                  {lossOfPay > 0 && (
+                    <>
+                      {' · '}
+                      <span className="text-text-500">Loss of pay:</span>{' '}
+                      <span className="font-semibold text-text-900">{fmtDays(lossOfPay)} day(s)</span>
+                    </>
+                  )}
                 </div>
-              ))}
+              )}
+              <div className="flex flex-wrap gap-2">
+                {TOTAL_COLUMNS.map((c) => (
+                  <div
+                    key={c.key}
+                    title={c.title}
+                    className="px-3 py-1.5 rounded-[10px] bg-background-700 border border-background-600 text-[12px]"
+                  >
+                    <span className="text-text-500">{c.title.split(' (')[0]}</span>{' '}
+                    <span className="font-semibold text-text-900 tabular-nums">{fmtTotal(c.key, totals)}</span>
+                  </div>
+                ))}
+              </div>
+              <div className="text-[11.5px] text-text-500">
+                Approved leave is paid while your paid leave days of the month last; after that it is leave without
+                pay (LOP). A weekly off or holiday inside a leave spends none. Unused days lapse with the month.
+              </div>
             </div>
 
             {/* Calendar: seven narrow columns fit a phone; times show from tablet width up. */}
@@ -196,23 +227,36 @@ function MyMonth({ currentMonth }: { currentMonth: string }) {
                   </div>
                 )}
                 {(picked.checkInLocation || picked.checkOutLocation) && (
-                  <div className="flex items-center gap-x-3 gap-y-1.5 flex-wrap text-[12px] text-text-500">
+                  // Top-aligned: the place in words goes under a badge, and "In" belongs beside the badge, not the address.
+                  <div className="flex items-start gap-x-3 gap-y-1.5 flex-wrap text-[12px] text-text-500">
                     {picked.checkInLocation && (
-                      <span className="inline-flex items-center gap-1.5">
-                        In <PlaceBadge location={picked.checkInLocation} small />
+                      <span className="inline-flex items-start gap-1.5">
+                        In <PlaceBadge location={picked.checkInLocation} small address />
                       </span>
                     )}
                     {picked.checkOutLocation && (
-                      <span className="inline-flex items-center gap-1.5">
-                        Out <PlaceBadge location={picked.checkOutLocation} small />
+                      <span className="inline-flex items-start gap-1.5">
+                        Out <PlaceBadge location={picked.checkOutLocation} small address />
                       </span>
                     )}
+                  </div>
+                )}
+                {anyAddress([picked.checkInLocation, picked.checkOutLocation]) && (
+                  <div>
+                    <PlaceAttribution />
                   </div>
                 )}
                 {picked.leave && (
                   <div className="text-text-700">
                     Leave{picked.leave.halfDay ? ' (half day)' : ''}
                     {picked.leave.reason ? `: ${picked.leave.reason}` : ''}
+                    {paidLeaveDay ? ' · paid' : ''}
+                  </div>
+                )}
+                {unpaidLeaveDay && (
+                  // The leave itself may not be sent for these days, so this stands on its own.
+                  <div className="text-text-700">
+                    Leave without pay: your paid leave days of the month were used up before this day.
                   </div>
                 )}
                 {picked.corrected && (
@@ -232,7 +276,8 @@ function MyMonth({ currentMonth }: { currentMonth: string }) {
   );
 }
 
-function MyLeave({ todayDate }: { todayDate: string }) {
+/** canMark: the month panel, with its paid leave banner, is on this screen (it is only for someone who checks in). */
+function MyLeave({ todayDate, canMark }: { todayDate: string; canMark: boolean }) {
   const { data: mine = [], isLoading } = useGetMyLeaveQuery();
   const [askLeave, { isLoading: sending }] = useAskLeaveMutation();
   const [cancelLeave, { isLoading: cancelling }] = useCancelLeaveMutation();
@@ -318,30 +363,37 @@ function MyLeave({ todayDate }: { todayDate: string }) {
             Half day
           </label>
         </div>
-        <div className="flex gap-3 items-end flex-wrap">
-          <label className="flex flex-col gap-1 text-[12px] text-text-700 flex-1 min-w-[220px]">
-            Reason (optional)
-            <input
-              className={FIELD}
-              value={reason}
-              maxLength={500}
-              onChange={(e) => setReason(e.target.value)}
-              placeholder="e.g. Family function"
-            />
-          </label>
-          <button
-            onClick={submit}
-            disabled={sending}
-            className="btn-raised-accent inline-flex items-center gap-2 h-[36px] px-3.5 rounded-[10px] text-[13px] font-semibold disabled:opacity-60"
-          >
-            <Send size={14} />
-            Ask for leave
-            {startDate && (
-              <span className="opacity-80 font-medium">
-                · {leaveDays(startDate, endDate || startDate, halfDay && oneDay)} day(s)
-              </span>
-            )}
-          </button>
+        <div className="space-y-2">
+          <div className="flex gap-3 items-end flex-wrap">
+            <label className="flex flex-col gap-1 text-[12px] text-text-700 flex-1 min-w-[220px]">
+              Reason (optional)
+              <input
+                className={FIELD}
+                value={reason}
+                maxLength={500}
+                onChange={(e) => setReason(e.target.value)}
+                placeholder="e.g. Family function"
+              />
+            </label>
+            <button
+              onClick={submit}
+              disabled={sending}
+              className="btn-raised-accent inline-flex items-center gap-2 h-[36px] px-3.5 rounded-[10px] text-[13px] font-semibold disabled:opacity-60"
+            >
+              <Send size={14} />
+              Ask for leave
+              {startDate && (
+                <span className="opacity-80 font-medium">
+                  · {leaveDays(startDate, endDate || startDate, halfDay && oneDay)} day(s)
+                </span>
+              )}
+            </button>
+          </div>
+          {/* "Above" only when the month panel is there to point at; someone with the leave right alone has none. */}
+          <div className="text-[11.5px] text-text-500">
+            Leave is paid while your paid leave days of the month last{canMark ? ' (see Paid leave above)' : ''}; the
+            rest is without pay. The administrator sees the split before approving.
+          </div>
         </div>
 
         {/* My requests */}
@@ -353,35 +405,40 @@ function MyLeave({ todayDate }: { todayDate: string }) {
             <div className="text-[13px] text-text-500">No leave asked for yet.</div>
           ) : (
             <div className="divide-y divide-background-600">
-              {sorted.map((r) => (
-                <div key={r.id} className="py-2.5 flex items-start gap-3 flex-wrap">
-                  <div className="flex-1 min-w-[200px]">
-                    <div className="text-[13px] font-semibold text-text-900">
-                      {fmtRange(r.startDate, r.endDate)}
-                      <span className="ml-2 text-[12px] font-medium text-text-500">
-                        {r.halfDay ? 'half day' : `${r.days ?? leaveDays(r.startDate, r.endDate, false)} day(s)`}
-                      </span>
-                    </div>
-                    {r.reason && <div className="text-[12.5px] text-text-700 mt-0.5">{r.reason}</div>}
-                    {(r.decidedByName || r.decisionNote) && r.status !== 'PENDING' && (
-                      <div className="text-[12px] text-text-500 mt-0.5">
-                        {r.decidedByName ? `By ${r.decidedByName}` : ''}
-                        {r.decisionNote ? ` — ${r.decisionNote}` : ''}
+              {sorted.map((r) => {
+                // '' until the server has worked out how much of it the month's paid leave pays for.
+                const split = paidLeaveText(r);
+                return (
+                  <div key={r.id} className="py-2.5 flex items-start gap-3 flex-wrap">
+                    <div className="flex-1 min-w-[200px]">
+                      <div className="text-[13px] font-semibold text-text-900">
+                        {fmtRange(r.startDate, r.endDate)}
+                        <span className="ml-2 text-[12px] font-medium text-text-500">
+                          {r.halfDay ? 'half day' : `${r.days ?? leaveDays(r.startDate, r.endDate, false)} day(s)`}
+                        </span>
+                        {split && <span className="text-[12px] font-medium text-text-500"> · {split}</span>}
                       </div>
+                      {r.reason && <div className="text-[12.5px] text-text-700 mt-0.5">{r.reason}</div>}
+                      {(r.decidedByName || r.decisionNote) && r.status !== 'PENDING' && (
+                        <div className="text-[12px] text-text-500 mt-0.5">
+                          {r.decidedByName ? `By ${r.decidedByName}` : ''}
+                          {r.decisionNote ? ` — ${r.decisionNote}` : ''}
+                        </div>
+                      )}
+                    </div>
+                    <LeaveStatusPill status={r.status} />
+                    {canCancelLeave(r, todayDate) && (
+                      <button
+                        onClick={() => setCancelTarget(r)}
+                        className="inline-flex items-center gap-1 text-[12px] font-medium text-text-700 hover:text-error"
+                      >
+                        <X size={13} />
+                        Cancel
+                      </button>
                     )}
                   </div>
-                  <LeaveStatusPill status={r.status} />
-                  {canCancelLeave(r, todayDate) && (
-                    <button
-                      onClick={() => setCancelTarget(r)}
-                      className="inline-flex items-center gap-1 text-[12px] font-medium text-text-700 hover:text-error"
-                    >
-                      <X size={13} />
-                      Cancel
-                    </button>
-                  )}
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </div>

@@ -11,7 +11,9 @@
  * FUTURE (after today) shows nothing; BEFORE_START (before the person's account existed or before
  * attendance started) and AFTER_END (after the last check-in of someone made inactive) a dash, and
  * neither counts in the totals; anything the server adds later that the screens do not know also
- * shows a dash.
+ * shows a dash. LEAVE and HALF_LEAVE are approved leave the month's paid leave days cover;
+ * LEAVE_UNPAID and HALF_LEAVE_UNPAID approved leave beyond them (loss of pay). A holiday or weekly
+ * off inside a leave stays a HOLIDAY or WEEKLY_OFF and spends no paid leave.
  */
 export type DayStatus =
   | 'FUTURE'
@@ -24,6 +26,8 @@ export type DayStatus =
   | 'NO_CHECKOUT'
   | 'LEAVE'
   | 'HALF_LEAVE'
+  | 'LEAVE_UNPAID'
+  | 'HALF_LEAVE_UNPAID'
   | 'HOLIDAY'
   | 'WEEKLY_OFF'
   | 'NOT_IN_YET'
@@ -51,6 +55,11 @@ export interface CheckLocation {
   distanceMeters?: number | null;
   place: LocationPlace | string;
   issue?: LocationIssue | string | null;
+  /**
+   * The place in words ("MG Road, Ernakulam, Kochi, Kerala, India"), looked up from the position
+   * by OpenStreetMap a moment after the check-in; absent until then, or when nothing is known there.
+   */
+  address?: string | null;
 }
 
 /** POST /check-in and /check-out. A location, or the reason there is none; never a time. */
@@ -105,6 +114,12 @@ export interface LeaveRequest {
   halfDay: boolean;
   /** Days the request covers (0.5 for a half day). */
   days?: number;
+  /**
+   * Of the working days it covers, how many the month's paid leave days pay for and how many are
+   * without pay, as the server works it out for waiting and approved requests (null for others).
+   */
+  paidDays?: number | string | null;
+  unpaidDays?: number | string | null;
   /** The server's answer to "may the person still take it back". */
   canCancel?: boolean | null;
   reason?: string | null;
@@ -148,12 +163,21 @@ export interface AttendanceTotals {
   holiday: number;
   weeklyOff: number;
   noCheckout: number;
+  /** Approved leave beyond the month's paid leave days (loss of pay), full and half days. */
+  unpaidLeave: number;
+  unpaidHalfLeave: number;
   /** Hours worked in the month (decimal). */
   hours: number;
   /** Check-ins outside the office (needs an office location). */
   outsideOffice?: number;
   /** Check-ins without a location. */
   noLocation?: number;
+  /** The month's paid leave days (the office's number or the person's own), used, and left. */
+  paidLeaveDays?: number | string | null;
+  paidLeaveTaken?: number | string | null;
+  paidLeaveLeft?: number | string | null;
+  /** Absent days plus leave without pay (a half day counts half). */
+  lossOfPayDays?: number | string | null;
 }
 
 /** GET /me/month */
@@ -182,6 +206,10 @@ export interface TodayRow {
   workEnd?: string | null;
   /** Works away from the office. */
   remote?: boolean | null;
+  /** Their own days off instead of the office's (an empty list: none); absent when they keep the office's. */
+  ownWeeklyOff?: DayOfWeekName[] | null;
+  /** Their own paid leave days a month; absent when they keep the office's number. */
+  ownPaidLeaveDays?: number | string | null;
 }
 
 export interface RegisterStaff {
@@ -195,6 +223,10 @@ export interface RegisterStaff {
   workEnd?: string | null;
   /** Works away from the office. */
   remote?: boolean | null;
+  /** Their own days off instead of the office's (an empty list: none); absent when they keep the office's. */
+  ownWeeklyOff?: DayOfWeekName[] | null;
+  /** Their own paid leave days a month; absent when they keep the office's number. */
+  ownPaidLeaveDays?: number | string | null;
   days: AttendanceDay[];
   totals: AttendanceTotals;
 }
@@ -224,6 +256,12 @@ export interface AttendanceRules {
   halfDayHours: number;
   weeklyOff: DayOfWeekName[];
   /**
+   * Paid leave days a month for everyone (whole or half days, 0 to 31). Approved leave on working
+   * days is paid while they last and leave without pay after; unused days lapse with the month.
+   * Left out when saving, the server keeps the number as it is.
+   */
+  paidLeaveDays?: number | string | null;
+  /**
    * yyyy-MM-dd, not after today: days before it are not counted for anybody. Sent when saving;
    * left out, the server keeps the start as it is.
    */
@@ -246,7 +284,7 @@ export interface AttendanceSettings extends AttendanceRules {
   officeRadiusMeters?: number | null;
 }
 
-/** GET /staff-hours: one active staff member, with their own hours or none. */
+/** GET /staff-hours: one active staff member, with whatever rules of their own they have. */
 export interface StaffHours {
   userId: number;
   name: string;
@@ -255,14 +293,31 @@ export interface StaffHours {
   workStart: string | null;
   workEnd: string | null;
   remote: boolean;
+  /** Their own days off (an empty list: none); null for the office's. */
+  weeklyOff?: DayOfWeekName[] | null;
+  /** Their own paid leave days a month; null for the office's number. */
+  paidLeaveDays?: number | string | null;
 }
 
-/** PUT /staff-hours: both times null for the office hours; office hours and not remote resets them. */
+/**
+ * PUT /staff-hours. Both times null for the office hours, weeklyOff null for the office's days
+ * off, paidLeaveDays null for the office's number; everything null and not remote puts the
+ * person back on the office rules.
+ */
 export interface StaffHoursBody {
   userId: number;
   workStart: string | null;
   workEnd: string | null;
   remote: boolean;
+  weeklyOff?: DayOfWeekName[] | null;
+  paidLeaveDays?: number | null;
+}
+
+/** GET /leave/staff: an active staff member whose leave an approver can record. */
+export interface StaffPick {
+  userId: number;
+  name: string;
+  staffTypeLabel?: string | null;
 }
 
 /** PUT /records: set or clear one person's day. Both times null removes the record. */
@@ -275,9 +330,12 @@ export interface CorrectRecordBody {
   reason: string;
 }
 
+/** POST /leave (own request) and POST /leave/record (an approver records someone's, approved at once). */
 export interface AskLeaveBody {
   startDate: string;
   endDate: string;
   halfDay: boolean;
   reason?: string;
+  /** Only for /leave/record: whose leave it is. */
+  userId?: number;
 }

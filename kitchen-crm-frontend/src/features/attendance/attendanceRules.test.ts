@@ -8,17 +8,36 @@ import {
   correctionProblem,
   countToday,
   countTotals,
+  dayMatches,
   daysInclusive,
+  emptyTotals,
+  filterLabel,
   fmtClock,
   fmtDate,
+  fmtDays,
   fmtHours,
   fmtRange,
   fmtSpan,
+  fmtTotal,
   fromClock12,
   isMonth,
+  LEGEND_ORDER,
+  MAX_LEAVE_DAYS_BACK_RECORDED,
+  ownDaysOffText,
   ownHoursText,
+  ownPaidLeaveText,
+  ownRulesText,
+  paidLeaveBalanceText,
+  paidLeaveProblem,
+  paidLeaveText,
+  REGISTER_FILTERS,
   staffHoursProblem,
+  STATUS_FILTERS,
+  statusChips,
   toClock12,
+  TODAY_FILTERS,
+  toNumber,
+  leaveDayText,
   leaveDays,
   leaveProblem,
   monthDays,
@@ -35,6 +54,7 @@ import {
   weekdayIndex,
   DEFAULT_RULES,
   type AttendanceTabAccess,
+  type FilterableDay,
 } from './attendanceRules';
 import type { LeaveRequest, TodayRow } from './types';
 
@@ -189,11 +209,14 @@ describe('countTotals', () => {
       absent: 1,
       leave: 1,
       halfLeave: 1,
+      unpaidLeave: 0,
+      unpaidHalfLeave: 0,
       holiday: 1,
       weeklyOff: 1,
       hours: 20.5,
       outsideOffice: 0,
       noLocation: 0,
+      lossOfPayDays: 1,
     });
   });
 
@@ -558,3 +581,204 @@ describe('a staff member\'s own hours', () => {
   });
 });
 
+
+describe('paid leave and leave without pay', () => {
+  it('has codes and labels for leave without pay', () => {
+    expect(statusMeta('LEAVE_UNPAID')).toMatchObject({ code: 'LOP', label: 'Leave without pay' });
+    expect(statusMeta('HALF_LEAVE_UNPAID').code).toBe('½LOP');
+    expect(statusMeta('LEAVE').label).toBe('Paid leave');
+    expect(LEGEND_ORDER.indexOf('LEAVE_UNPAID')).toBe(LEGEND_ORDER.indexOf('HALF_LEAVE') + 1);
+  });
+
+  it('counts leave without pay apart and adds up the loss of pay days', () => {
+    const t = countTotals([
+      { status: 'LEAVE', hours: null },
+      { status: 'LEAVE_UNPAID', hours: null },
+      { status: 'HALF_LEAVE_UNPAID', hours: null },
+      { status: 'ABSENT', hours: null },
+      { status: 'ABSENT', hours: null },
+    ]);
+    expect(t.leave).toBe(1);
+    expect(t.unpaidLeave).toBe(1);
+    expect(t.unpaidHalfLeave).toBe(1);
+    expect(t.lossOfPayDays).toBe(3.5);
+    // the month's paid leave days are the server's to say
+    expect(t.paidLeaveDays).toBeUndefined();
+  });
+
+  it('shows every total as it should read', () => {
+    const t = { ...emptyTotals(), hours: 8.5, paidLeaveDays: '2.0', paidLeaveLeft: 0.5, lossOfPayDays: 1.5, absent: 3 };
+    expect(fmtTotal('hours', t)).toBe('8h 30m');
+    expect(fmtTotal('paidLeaveDays', t)).toBe('2');
+    expect(fmtTotal('paidLeaveLeft', t)).toBe('0.5');
+    expect(fmtTotal('lossOfPayDays', t)).toBe('1.5');
+    expect(fmtTotal('absent', t)).toBe('3');
+    expect(fmtTotal('paidLeaveTaken', t)).toBe('—');
+    expect(fmtTotal('absent', null)).toBe('0');
+    expect(TOTAL_COLUMNS.map((c) => c.label)).toContain('LOP');
+    expect(TOTAL_COLUMNS.map((c) => c.key)).toEqual(
+      expect.arrayContaining(['unpaidLeave', 'unpaidHalfLeave', 'paidLeaveLeft', 'lossOfPayDays']),
+    );
+  });
+
+  it('reads decimals the server may send as text', () => {
+    expect(toNumber('1.5')).toBe(1.5);
+    expect(toNumber(2)).toBe(2);
+    expect(toNumber('')).toBeNull();
+    expect(toNumber(null)).toBeNull();
+    expect(toNumber('x')).toBeNull();
+    expect(fmtDays(2)).toBe('2');
+    expect(fmtDays('1.50')).toBe('1.5');
+    expect(fmtDays(0.5)).toBe('0.5');
+    expect(fmtDays(null)).toBe('—');
+  });
+
+  it("says how much of the month's paid leave is used", () => {
+    expect(paidLeaveBalanceText({ paidLeaveDays: 2, paidLeaveTaken: 1, paidLeaveLeft: 1 })).toBe('1 of 2 paid leave days used · 1 left');
+    expect(paidLeaveBalanceText({ paidLeaveDays: '1', paidLeaveTaken: '0.5', paidLeaveLeft: '0.5' })).toBe(
+      '0.5 of 1 paid leave day used · 0.5 left',
+    );
+    expect(paidLeaveBalanceText({ paidLeaveDays: 3, paidLeaveTaken: 1 })).toBe('1 of 3 paid leave days used · 2 left');
+    expect(paidLeaveBalanceText(emptyTotals())).toBe('');
+    expect(paidLeaveBalanceText(null)).toBe('');
+  });
+
+  it('says how much of a request is paid', () => {
+    expect(paidLeaveText({ paidDays: 2, unpaidDays: 1 })).toBe('2 paid, 1 without pay');
+    expect(paidLeaveText({ paidDays: '0.5', unpaidDays: 0 })).toBe('paid');
+    expect(paidLeaveText({ paidDays: 0, unpaidDays: 3 })).toBe('without pay');
+    expect(paidLeaveText({ paidDays: 0, unpaidDays: 0 })).toBe('no working days');
+    expect(paidLeaveText({})).toBe('');
+    expect(paidLeaveText({ paidDays: null, unpaidDays: null })).toBe('');
+  });
+
+  it('checks the paid leave days a month', () => {
+    expect(paidLeaveProblem(2)).toBeNull();
+    expect(paidLeaveProblem('1.5')).toBeNull();
+    expect(paidLeaveProblem(0)).toBeNull();
+    expect(paidLeaveProblem(31)).toBeNull();
+    expect(paidLeaveProblem('')).toBeNull();
+    expect(paidLeaveProblem(null)).toBeNull();
+    expect(paidLeaveProblem(-1)).toMatch(/between 0 and 31/);
+    expect(paidLeaveProblem(32)).toMatch(/between 0 and 31/);
+    expect(paidLeaveProblem('x')).toMatch(/between 0 and 31/);
+    expect(paidLeaveProblem(1.25)).toMatch(/whole or half days/);
+    expect(rulesProblem({ ...DEFAULT_RULES, paidLeaveDays: 1.3 })).toMatch(/whole or half/);
+    expect(rulesProblem(DEFAULT_RULES)).toBeNull();
+    expect(DEFAULT_RULES.paidLeaveDays).toBe(2);
+  });
+
+  it('lets an approver record leave up to a year back, naming whose it is', () => {
+    const today = '2026-12-11';
+    const form = { startDate: '2026-06-01', endDate: '2026-06-02', halfDay: false };
+    expect(leaveProblem(form, today)).toMatch(/30 days ago/);
+    expect(leaveProblem(form, today, [], MAX_LEAVE_DAYS_BACK_RECORDED)).toBeNull();
+    expect(
+      leaveProblem({ startDate: '2025-06-01', endDate: '2025-06-02', halfDay: false }, today, [], MAX_LEAVE_DAYS_BACK_RECORDED),
+    ).toMatch(/365 days ago/);
+    const theirs = [{ startDate: '2026-06-02', endDate: '2026-06-03', status: 'APPROVED' as const }];
+    expect(leaveProblem(form, today, theirs, MAX_LEAVE_DAYS_BACK_RECORDED, 'Asha')).toBe('Asha already has leave on 2–3 Jun 2026');
+    expect(leaveProblem(form, today, theirs, MAX_LEAVE_DAYS_BACK_RECORDED)).toMatch(/^You already asked/);
+  });
+});
+
+describe('finding a status', () => {
+  const day = (status: string | null, extra: Partial<FilterableDay> = {}): FilterableDay => ({ status, ...extra });
+  const days: FilterableDay[] = [
+    day('PRESENT', { checkInAt: '09:40', checkInLocation: { place: 'OFFICE' } }),
+    day('IN', { checkInAt: '10:00', late: true, checkInLocation: { place: 'OUTSIDE', distanceMeters: 2400 } }),
+    day('LATE', { checkInAt: '10:00', late: true, checkInLocation: { place: 'NONE', issue: 'DENIED' } }),
+    day('ABSENT'),
+    day('LEAVE'),
+    day('LEAVE_UNPAID'),
+    day('HALF_LEAVE_UNPAID'),
+    day('WEEKLY_OFF'),
+    day('NOT_IN_YET', { remote: true }),
+    day('PRESENT', { checkInAt: '12:00', corrected: true, checkInLocation: { place: 'REMOTE' } }),
+    day('FUTURE'),
+  ];
+
+  it('keeps everything with no filter', () => {
+    expect(days.filter((d) => dayMatches('', d))).toHaveLength(days.length);
+  });
+
+  it('matches a status exactly, and the groups by what they mean', () => {
+    expect(days.filter((d) => dayMatches('ABSENT', d))).toHaveLength(1);
+    expect(days.filter((d) => dayMatches('CHECKED_IN', d))).toHaveLength(4);
+    // late is the flag on a day worked: someone late and still working reads IN
+    expect(days.filter((d) => dayMatches('LATE', d))).toHaveLength(2);
+    expect(days.filter((d) => dayMatches('ON_LEAVE', d))).toHaveLength(3);
+    expect(days.filter((d) => dayMatches('LEAVE_UNPAID', d))).toHaveLength(1);
+    expect(days.filter((d) => dayMatches('OUTSIDE', d))).toHaveLength(1);
+    expect(days.filter((d) => dayMatches('NO_LOCATION', d))).toHaveLength(1);
+    expect(days.filter((d) => dayMatches('REMOTE', d))).toHaveLength(2);
+    expect(days.filter((d) => dayMatches('CORRECTED', d))).toHaveLength(1);
+    expect(days.filter((d) => dayMatches('HOLIDAY', d))).toHaveLength(0);
+  });
+
+  it('offers All first and only the filters that keep something, with counts', () => {
+    const chips = statusChips(days, REGISTER_FILTERS);
+    expect(chips[0]).toEqual({ key: '', label: 'All', count: days.length });
+    expect(chips.map((c) => c.key)).not.toContain('HOLIDAY');
+    expect(chips.find((c) => c.key === 'LEAVE_UNPAID')).toMatchObject({ label: 'Leave without pay', count: 1, st: 'lost' });
+    expect(chips.find((c) => c.key === 'CORRECTED')?.count).toBe(1);
+    // the register does not offer the board's "checked in" group; the board does not offer "corrected"
+    expect(chips.map((c) => c.key)).not.toContain('CHECKED_IN');
+    expect(statusChips(days, TODAY_FILTERS).map((c) => c.key)).toContain('CHECKED_IN');
+    expect(statusChips(days, TODAY_FILTERS).map((c) => c.key)).not.toContain('CORRECTED');
+    // the chips follow the order of STATUS_FILTERS
+    const order = chips.slice(1).map((c) => STATUS_FILTERS.findIndex((f) => f.key === c.key));
+    expect([...order].sort((a, b) => a - b)).toEqual(order);
+    expect(statusChips([], REGISTER_FILTERS)).toEqual([{ key: '', label: 'All', count: 0 }]);
+  });
+
+  it('names a filter', () => {
+    expect(filterLabel('CHECKED_IN')).toBe('Checked in');
+    expect(filterLabel('LEAVE_UNPAID')).toBe('Leave without pay');
+    expect(filterLabel('WEEKLY_OFF')).toBe('Weekly off');
+  });
+
+  it('counts leave without pay as on leave on the Today board, after paid leave', () => {
+    const rows: TodayRow[] = [
+      { userId: 1, name: 'A', status: 'LEAVE_UNPAID', checkInAt: null, checkOutAt: null, hours: null },
+      { userId: 2, name: 'B', status: 'HALF_LEAVE', checkInAt: null, checkOutAt: null, hours: null },
+    ];
+    expect(countToday(rows).onLeave).toBe(2);
+    expect(sortTodayRows([...rows]).map((r) => r.name)).toEqual(['B', 'A']);
+  });
+});
+
+describe('what a leave day cost', () => {
+  it('tells a whole paid day from a half, and leave without pay from both', () => {
+    expect(leaveDayText('LEAVE')).toBe("Paid leave: one of the month's paid leave days.");
+    expect(leaveDayText('HALF_LEAVE')).toBe("Paid half-day leave: half of one of the month's paid leave days.");
+    expect(leaveDayText('LEAVE_UNPAID')).toBe("Leave without pay: the month's paid leave days were used up before this day.");
+    expect(leaveDayText('HALF_LEAVE_UNPAID')).toBe('Half-day leave without pay: less than half a paid leave day was left for it.');
+    expect(leaveDayText('PRESENT')).toBe('');
+    expect(leaveDayText(null)).toBe('');
+    expect(leaveDayText(undefined)).toBe('');
+  });
+});
+
+describe('rules of their own', () => {
+  it('reads days off and paid leave next to a name', () => {
+    expect(ownDaysOffText(['FRIDAY', 'SATURDAY'])).toBe('Off Fri, Sat');
+    expect(ownDaysOffText([])).toBe('No weekly off');
+    expect(ownDaysOffText(null)).toBe('');
+    expect(ownDaysOffText(undefined)).toBe('');
+    expect(ownPaidLeaveText(3)).toBe('3 paid leave days a month');
+    expect(ownPaidLeaveText('1.0')).toBe('1 paid leave day a month');
+    expect(ownPaidLeaveText(1.5)).toBe('1.5 paid leave days a month');
+    expect(ownPaidLeaveText(0)).toBe('0 paid leave days a month');
+    expect(ownPaidLeaveText(null)).toBe('');
+  });
+
+  it('joins everything someone has of their own', () => {
+    expect(
+      ownRulesText({ workStart: '12:00', workEnd: '21:00', remote: true, ownWeeklyOff: ['FRIDAY'], ownPaidLeaveDays: 3 }),
+    ).toBe('Own hours 12:00 PM–9:00 PM · Remote · Off Fri · 3 paid leave days a month');
+    expect(ownRulesText({ remote: false, ownWeeklyOff: [], ownPaidLeaveDays: null })).toBe('No weekly off');
+    expect(ownRulesText({})).toBe('');
+    expect(ownRulesText({ workStart: null, workEnd: null, remote: null, ownWeeklyOff: null, ownPaidLeaveDays: undefined })).toBe('');
+  });
+});

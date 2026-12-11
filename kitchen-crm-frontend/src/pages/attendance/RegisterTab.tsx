@@ -1,14 +1,20 @@
 /**
  * "Register": every staff member against every day of the month, with short codes and colours,
- * the month's totals, and the Excel export for salary. A day checked in outside the office or
- * without a location carries a mark, and the day shows where. A cell opens the day; with
- * attendance.correct its times can be set or cleared there, with a reason the register keeps.
+ * the month's totals, and the Excel export for salary. Chips above the grid narrow it to the days
+ * of one kind (absent, leave without pay, outside the office, corrected…): only the people with
+ * such a day stay listed and their other days fade, so the eye finds them. Approved leave reads
+ * as paid (LV) while the month's paid leave days last and as loss of pay (LOP) after; the totals
+ * carry the paid leave left and the loss of pay days the salary goes by. A day checked in outside
+ * the office or without a location carries a mark, and the day shows where, with the place in
+ * words once the server has looked it up. A cell opens the day; with attendance.correct its times
+ * can be set or cleared there, with a reason the register keeps.
  *
  * On a phone the grid scrolls sideways while the names stay put.
  */
 import { useMemo, useState } from 'react';
 import toast from 'react-hot-toast';
 import { Download, Pencil, Search } from 'lucide-react';
+import { FilterChips } from '@/components/shared/FilterChips';
 import { Modal, ModalBody, ModalFooter } from '@/components/ui/Modal';
 import { Button } from '@/components/ui/Button';
 import { useAppSelector } from '@/app/hooks';
@@ -21,15 +27,24 @@ import {
 } from '@/features/attendance/attendanceAPI';
 import {
   correctionProblem,
+  dayMatches,
   dayOfMonth,
+  filterLabel,
   fmtClock,
-  fmtSpan,
-  ownHoursText,
   fmtDate,
   fmtHours,
+  fmtSpan,
+  fmtTotal,
+  leaveDayText,
   MAX_REASON,
   monthDays,
+  monthLabel,
   monthOf,
+  ON_LEAVE,
+  ownRulesText,
+  REGISTER_FILTERS,
+  STATUS_FILTERS,
+  statusChips,
   statusMeta,
   stColours,
   stFg,
@@ -37,12 +52,13 @@ import {
   TOTAL_COLUMNS,
   weekdayShort,
 } from '@/features/attendance/attendanceRules';
+import type { StatusFilter } from '@/features/attendance/attendanceRules';
 import type { AttendanceDay, RegisterStaff } from '@/features/attendance/types';
 import { FIELD, MonthSwitcher, Panel } from '@/features/attendance/components/MonthSwitcher';
 import { StatusLegend, StatusPill } from '@/features/attendance/components/StatusPill';
-import { PlaceBadge } from '@/features/attendance/components/PlaceBadge';
+import { PlaceAttribution, PlaceBadge } from '@/features/attendance/components/PlaceBadge';
 import { TimeInput12 } from '@/features/attendance/components/TimeInput12';
-import { fmtDistance, issueText, placeFlag } from '@/features/attendance/location';
+import { anyAddress, fmtDistance, issueText, placeFlag } from '@/features/attendance/location';
 
 interface Picked {
   staff: RegisterStaff;
@@ -65,6 +81,7 @@ export function RegisterTab({ canCorrect }: { canCorrect: boolean }) {
 function Register({ serverToday, canCorrect }: { serverToday: string; canCorrect: boolean }) {
   const [month, setMonth] = useState(monthOf(serverToday));
   const [search, setSearch] = useState('');
+  const [filter, setFilter] = useState<StatusFilter>('');
   const [picked, setPicked] = useState<Picked | null>(null);
   const { data, isLoading, isFetching, isError } = useGetRegisterQuery(month);
   const [download, { isLoading: downloading }] = useDownloadRegisterMutation();
@@ -80,6 +97,22 @@ function Register({ serverToday, canCorrect }: { serverToday: string; canCorrect
     const list = data?.staff ?? [];
     return q ? list.filter((s) => s.name.toLowerCase().includes(q)) : list;
   }, [data, search]);
+  // The chips count days, not people: "Absent 14" is fourteen absent days among the people listed.
+  const allDays = useMemo(() => staff.flatMap((s) => s.days), [staff]);
+  const chips = useMemo(() => {
+    const list = statusChips(allDays, REGISTER_FILTERS);
+    // A filter left on from another month or search that keeps nothing stays, so it can be turned off.
+    if (filter && !list.some((c) => c.key === filter)) {
+      list.push({ key: filter, label: filterLabel(filter), st: STATUS_FILTERS.find((f) => f.key === filter)?.st, count: 0 });
+    }
+    return list;
+  }, [allDays, filter]);
+  // With a filter on, only the people who have such a day are listed; their other days fade in the grid.
+  const shown = useMemo(
+    () => (filter ? staff.filter((s) => s.days.some((d) => dayMatches(filter, d))) : staff),
+    [staff, filter],
+  );
+  const matching = chips.find((c) => c.key === filter)?.count ?? 0;
 
   const exportExcel = async () => {
     try {
@@ -118,6 +151,16 @@ function Register({ serverToday, canCorrect }: { serverToday: string; canCorrect
           </div>
         }
       >
+        {!isError && !isLoading && chips.length > 1 && (
+          <div className="px-4 pt-3 pb-2 space-y-1.5">
+            <FilterChips items={chips} value={filter} onChange={(k) => setFilter(k as StatusFilter)} />
+            {filter && (
+              <div className="text-[11.5px] text-text-500">
+                {shown.length} staff · {matching} day{matching === 1 ? '' : 's'}
+              </div>
+            )}
+          </div>
+        )}
         {isError ? (
           <div className="py-10 text-center text-[13px] text-text-700">The register could not be loaded.</div>
         ) : isLoading ? (
@@ -126,6 +169,8 @@ function Register({ serverToday, canCorrect }: { serverToday: string; canCorrect
           <div className="py-10 text-center text-[13px] text-text-500">
             {search ? 'Nobody by that name.' : 'No staff in this month.'}
           </div>
+        ) : shown.length === 0 ? (
+          <div className="py-10 text-center text-[13px] text-text-500">No days of that kind in {monthLabel(month)}.</div>
         ) : (
           <div className={`overflow-x-auto ${isFetching ? 'opacity-70' : ''}`}>
             <table className="border-collapse text-[12px]">
@@ -159,19 +204,20 @@ function Register({ serverToday, canCorrect }: { serverToday: string; canCorrect
                 </tr>
               </thead>
               <tbody>
-                {staff.map((s) => {
+                {shown.map((s) => {
                   const byDate = new Map(s.days.map((d) => [d.date, d]));
+                  const rules = ownRulesText(s);
                   return (
                     <tr key={s.userId} className="border-b border-background-600 last:border-0">
                       <td className={`${stickyCell} px-3 py-1.5 border-r border-background-600`}>
                         <div className="text-[12.5px] font-semibold text-text-900 truncate max-w-[150px] sm:max-w-[200px]">{s.name}</div>
                         {s.staffTypeLabel && <div className="text-[10.5px] text-text-500">{s.staffTypeLabel}</div>}
-                        {ownHoursText(s.workStart, s.workEnd, s.remote) && (
+                        {rules && (
                           <div
                             className="text-[10.5px] leading-tight text-text-500 whitespace-normal max-w-[150px] sm:max-w-[200px]"
-                            title={ownHoursText(s.workStart, s.workEnd, s.remote)}
+                            title={rules}
                           >
-                            {ownHoursText(s.workStart, s.workEnd, s.remote)}
+                            {rules}
                           </div>
                         )}
                       </td>
@@ -179,6 +225,8 @@ function Register({ serverToday, canCorrect }: { serverToday: string; canCorrect
                         const day = byDate.get(date);
                         const m = statusMeta(day ? day.status : 'FUTURE');
                         const flag = placeFlag(day?.checkInLocation);
+                        // The days the filter does not keep fade, so the kept ones stand out along the row.
+                        const faded = !!filter && !(day && dayMatches(filter, day));
                         const where =
                           flag === 'outside'
                             ? ` · checked in outside the office${
@@ -197,7 +245,9 @@ function Register({ serverToday, canCorrect }: { serverToday: string; canCorrect
                               title={`${fmtDate(date)}${m.label ? ` · ${m.label}` : ''}${
                                 day?.checkInAt ? ` · ${fmtSpan(day.checkInAt, day.checkOutAt)}` : ''
                               }${day?.checkInLocation?.place === 'REMOTE' ? ' · remote' : ''}${where}${day?.corrected ? ' · corrected' : ''}`}
-                              className="relative w-[28px] h-[26px] rounded-[6px] text-[10.5px] font-bold flex items-center justify-center hover:ring-1 hover:ring-primary-600 disabled:hover:ring-0"
+                              className={`relative w-[28px] h-[26px] rounded-[6px] text-[10.5px] font-bold flex items-center justify-center hover:ring-1 hover:ring-primary-600 disabled:hover:ring-0 ${
+                                faded ? 'opacity-30' : ''
+                              }`}
                               style={stColours(m.st)}
                             >
                               {m.code}
@@ -229,7 +279,7 @@ function Register({ serverToday, canCorrect }: { serverToday: string; canCorrect
                             i === 0 ? 'border-l border-background-600 font-semibold' : ''
                           }`}
                         >
-                          {c.key === 'hours' ? fmtHours(s.totals?.hours) : (s.totals?.[c.key] ?? 0)}
+                          {fmtTotal(c.key, s.totals)}
                         </td>
                       ))}
                     </tr>
@@ -242,6 +292,8 @@ function Register({ serverToday, canCorrect }: { serverToday: string; canCorrect
         <div className="px-4 py-3 border-t border-background-600 space-y-1.5">
           <StatusLegend />
           <div className="text-[11.5px] text-text-500">
+            LV and ½LV are paid leave; LOP and ½LOP are leave without pay, taken once the month's paid leave
+            days (PL left in the totals) are used up. LOP days are the absent days plus the leave without pay.
             A dot on a day means its times were set by hand. At the bottom left, an orange dot means the
             check-in was outside the office, a red ring that it was done without a location. A dash is a
             day that does not count: before
@@ -333,16 +385,18 @@ function DayDialog({
                   </div>
                 ))}
               </div>
+              {ON_LEAVE.has(day.status ?? '') && <div className="text-[12px] text-text-500">{leaveDayText(day.status)}</div>}
               {(day.checkInLocation || day.checkOutLocation) && (
-                <div className="flex items-center gap-x-3 gap-y-1.5 flex-wrap text-[12px] text-text-500">
+                // Top-aligned: with the place in words a badge is two lines, and "In" belongs beside the first.
+                <div className="flex items-start gap-x-3 gap-y-1.5 flex-wrap text-[12px] text-text-500">
                   {day.checkInLocation && (
-                    <span className="inline-flex items-center gap-1.5">
-                      In <PlaceBadge location={day.checkInLocation} />
+                    <span className="inline-flex items-start gap-1.5">
+                      In <PlaceBadge location={day.checkInLocation} address />
                     </span>
                   )}
                   {day.checkOutLocation && (
-                    <span className="inline-flex items-center gap-1.5">
-                      Out <PlaceBadge location={day.checkOutLocation} />
+                    <span className="inline-flex items-start gap-1.5">
+                      Out <PlaceBadge location={day.checkOutLocation} address />
                     </span>
                   )}
                 </div>
@@ -355,6 +409,11 @@ function DayDialog({
               )}
               {canCorrect && own && !future && (
                 <div className="text-[12px] text-text-500">Someone else has to correct your own times.</div>
+              )}
+              {anyAddress([day.checkInLocation, day.checkOutLocation]) && (
+                <div className="text-[10.5px]">
+                  <PlaceAttribution />
+                </div>
               )}
             </>
           ) : (

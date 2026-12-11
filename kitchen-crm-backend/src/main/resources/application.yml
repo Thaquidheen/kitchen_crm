@@ -52,6 +52,10 @@ spring:
       enabled: true
 
 app:
+  attendance:
+    # Where a check-in's position is turned into a place in words: OpenStreetMap's Nominatim, free
+    # for light use (a few dozen lookups a day). Empty turns the lookups off (ATTENDANCE_PLACES_URL='').
+    places-url: ${ATTENDANCE_PLACES_URL:https://nominatim.openstreetmap.org/reverse}
   upload-dir: uploads/plan-images
   design-upload-dir: uploads/design-files
   max-file-size: 52428800  # 50MB in bytes

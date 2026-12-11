@@ -43,11 +43,14 @@ public final class AttendanceRegisterExcel {
     /** 12-hour times, as on the screens: "9:42 AM". */
     private static final DateTimeFormatter CLOCK = DateTimeFormatter.ofPattern("h:mm a", Locale.ENGLISH);
     private static final DateTimeFormatter DATE_TIME = DateTimeFormatter.ofPattern("dd-MM-yyyy h:mm a", Locale.ENGLISH);
-    private static final String[] TOTALS = {"Present", "Half day", "Late", "No check-out", "Absent", "Leave",
-            "Half leave", "Holiday", "Weekly off", "Hours", "Outside office", "No location"};
+    private static final String[] TOTALS = {"Present", "Half day", "Late", "No check-out", "Absent", "Paid leave",
+            "Paid half leave", "Leave without pay", "Half leave without pay", "Holiday", "Weekly off", "Hours",
+            "Outside office", "No location", "Paid leave days", "Paid leave left", "Loss of pay days"};
     private static final String[][] LEGEND = {
             {"P", "Present"}, {"L", "Late"}, {"HD", "Half day"}, {"NC", "No check-out"}, {"IN", "Working now"},
-            {"A", "Absent"}, {"LV", "Leave"}, {"½LV", "Half day leave"}, {"H", "Holiday"}, {"WO", "Weekly off"},
+            {"A", "Absent (loss of pay)"}, {"LV", "Paid leave"}, {"½LV", "Paid half day leave"},
+            {"LOP", "Leave without pay: the month's paid leave days were used up"},
+            {"½LOP", "Half day leave without pay"}, {"H", "Holiday"}, {"WO", "Weekly off"},
             {"—", "Not counted: before attendance started or the account existed, or after the person left"},
     };
 
@@ -66,6 +69,9 @@ public final class AttendanceRegisterExcel {
             head.setAlignment(HorizontalAlignment.CENTER);
             CellStyle hours = wb.createCellStyle();
             hours.setDataFormat(wb.createDataFormat().getFormat("0.00"));
+            // Days of paid leave, in halves: "2", "1.5". General, not "0.#": Excel shows the latter as "2.".
+            CellStyle days = wb.createCellStyle();
+            days.setDataFormat(wb.createDataFormat().getFormat("General"));
             Map<DayStatus, CellStyle> codeStyles = codeStyles(wb);
 
             // Check-in and check-out as real times (they sort and filter), shown 12-hour.
@@ -79,7 +85,7 @@ public final class AttendanceRegisterExcel {
             blue.setColor(IndexedColors.BLUE.getIndex());
             link.setFont(blue);
 
-            register(wb.createSheet("Register"), register, head, hours, codeStyles);
+            register(wb.createSheet("Register"), register, head, hours, days, codeStyles);
             times(wb.createSheet("Times"), register, head, hours, clock, link);
 
             wb.setActiveSheet(0);
@@ -90,7 +96,7 @@ public final class AttendanceRegisterExcel {
         }
     }
 
-    private static void register(Sheet sheet, RegisterDto register, CellStyle head, CellStyle hours,
+    private static void register(Sheet sheet, RegisterDto register, CellStyle head, CellStyle hours, CellStyle dayCount,
                                  Map<DayStatus, CellStyle> codeStyles) {
         List<LocalDate> days = register.getDays();
         // Two header rows: the day of the month, and under it the day of the week.
@@ -110,9 +116,9 @@ public final class AttendanceRegisterExcel {
         for (int i = 0; i < TOTALS.length; i++) {
             text(top, totalsAt + i, TOTALS[i], head);
             text(week, totalsAt + i, "", head);
-            sheet.setColumnWidth(totalsAt + i, 12 * 256);
+            sheet.setColumnWidth(totalsAt + i, 14 * 256);
         }
-        // Wide enough for the longest name with its own hours ("Jumaila (Own hours 12:00 PM–9:00 PM · Remote)").
+        // Wide enough for the longest name with its own rules ("Jumaila (Own hours 12:00 PM–9:00 PM · Remote)").
         int widest = 24;
         for (RegisterDto.Staff s : register.getStaff()) {
             widest = Math.max(widest, staffLabel(s).length() + 2);
@@ -137,15 +143,20 @@ public final class AttendanceRegisterExcel {
             }
             AttendanceTotalsDto t = s.getTotals();
             int[] counts = {t.getPresent(), t.getHalfDay(), t.getLate(), t.getNoCheckout(), t.getAbsent(),
-                    t.getLeave(), t.getHalfLeave(), t.getHoliday(), t.getWeeklyOff()};
+                    t.getLeave(), t.getHalfLeave(), t.getUnpaidLeave(), t.getUnpaidHalfLeave(), t.getHoliday(),
+                    t.getWeeklyOff()};
             for (int i = 0; i < counts.length; i++) {
                 row.createCell(totalsAt + i).setCellValue(counts[i]);
             }
-            Cell h = row.createCell(totalsAt + counts.length);
+            int c = totalsAt + counts.length;
+            Cell h = row.createCell(c++);
             h.setCellValue(t.getHours() == null ? 0 : t.getHours().doubleValue());
             h.setCellStyle(hours);
-            row.createCell(totalsAt + counts.length + 1).setCellValue(t.getOutsideOffice());
-            row.createCell(totalsAt + counts.length + 2).setCellValue(t.getNoLocation());
+            row.createCell(c++).setCellValue(t.getOutsideOffice());
+            row.createCell(c++).setCellValue(t.getNoLocation());
+            number(row, c++, t.getPaidLeaveDays(), dayCount);
+            number(row, c++, t.getPaidLeaveLeft(), dayCount);
+            number(row, c, t.getLossOfPayDays(), dayCount);
         }
 
         // The codes, under the table, so the printed sheet explains itself.
@@ -156,23 +167,38 @@ public final class AttendanceRegisterExcel {
             row.createCell(0).setCellValue(entry[0]);
             row.createCell(1).setCellValue(entry[1]);
         }
-        sheet.createRow(r).createCell(0).setCellValue(
+        sheet.createRow(r++).createCell(0).setCellValue(
                 "Present counts every full day worked, late days and days without check-out included; "
                         + "Late and No check-out say how many of the days worked were so. "
                         + "Outside office and No location count check-ins (see the Times sheet for where); "
                         + "a remote check-in is neither. Times are on the office clock (India time).");
+        sheet.createRow(r).createCell(0).setCellValue(
+                "Approved leave on working days is paid while the month's paid leave days last (the office's "
+                        + "number, or the person's own) and leave without pay after; unused days lapse with the "
+                        + "month. Loss of pay days = absent + leave without pay (a half day counts half).");
         sheet.createFreezePane(2, 2);
+    }
+
+    /** A number of days, or nothing for null. */
+    private static void number(Row row, int column, BigDecimal value, CellStyle style) {
+        if (value == null) {
+            return;
+        }
+        Cell cell = row.createCell(column);
+        cell.setCellValue(value.doubleValue());
+        cell.setCellStyle(style);
     }
 
     private static void times(Sheet sheet, RegisterDto register, CellStyle head, CellStyle hours, CellStyle clock,
                               CellStyle link) {
         String[] columns = {"Staff", "Date", "Day", "Check in", "Check out", "Hours", "Status", "Late",
                 "Check-in note", "Check-out note", "Corrected by", "Corrected on", "Correction reason",
-                "Check-in place", "Check-in map", "Check-out place", "Check-out map"};
+                "Check-in place", "Check-in address", "Check-in map", "Check-out place", "Check-out address",
+                "Check-out map"};
         Row top = sheet.createRow(0);
         for (int c = 0; c < columns.length; c++) {
             text(top, c, columns[c], head);
-            sheet.setColumnWidth(c, (c == 0 || c >= 8 ? 24 : 12) * 256);
+            sheet.setColumnWidth(c, (c == 14 || c == 17 ? 40 : c == 0 || c >= 8 ? 24 : 12) * 256);
         }
         int r = 1;
         for (RegisterDto.Staff s : register.getStaff()) {
@@ -203,13 +229,19 @@ public final class AttendanceRegisterExcel {
                         : day.getCorrectedAt().format(DATE_TIME));
                 row.createCell(12).setCellValue(orEmpty(day.getCorrectionReason()));
                 place(row, 13, day.getCheckInLocation(), link);
-                place(row, 15, day.getCheckOutLocation(), link);
+                place(row, 16, day.getCheckOutLocation(), link);
             }
         }
+        Row note = sheet.createRow(r + 1);
+        note.createCell(0).setCellValue("Addresses are approximate, from the position the phone gave. "
+                + "Place names © OpenStreetMap contributors.");
         sheet.createFreezePane(1, 1);
     }
 
-    /** Where a check-in or check-out was done from, in words, and a link to it on a map. */
+    /**
+     * Where a check-in or check-out was done from: the place (Office, Outside office…), its address
+     * in words when it has been looked up, and a link to it on a map.
+     */
     private static void place(Row row, int column, LocationDto location, CellStyle link) {
         if (location == null) {
             return;
@@ -218,8 +250,11 @@ public final class AttendanceRegisterExcel {
         if (location.getLatitude() == null || location.getLongitude() == null) {
             return;
         }
+        if (location.getAddress() != null && !location.getAddress().isBlank()) {
+            row.createCell(column + 1).setCellValue(location.getAddress());
+        }
         String at = String.format(Locale.ROOT, "%.6f,%.6f", location.getLatitude(), location.getLongitude());
-        Cell cell = row.createCell(column + 1);
+        Cell cell = row.createCell(column + 2);
         cell.setCellValue(location.getAccuracyMeters() == null ? at : at + " (±" + location.getAccuracyMeters() + " m)");
         Hyperlink hyperlink = row.getSheet().getWorkbook().getCreationHelper().createHyperlink(HyperlinkType.URL);
         hyperlink.setAddress("https://www.google.com/maps?q=" + at);
@@ -269,12 +304,41 @@ public final class AttendanceRegisterExcel {
         }
     }
 
-    /** The name, "(inactive)" when they left, and their own hours / Remote when not on the office hours. */
+    /** The name, "(inactive)" when they left, and whatever rules of their own they have. */
     static String staffLabel(RegisterDto.Staff s) {
         String name = s.getName() == null ? "" : s.getName();
-        String ownHours = hoursText(s.getWorkStart(), s.getWorkEnd(), s.getRemote());
+        String own = rulesText(s);
         String label = Boolean.FALSE.equals(s.getActive()) ? name + " (inactive)" : name;
-        return ownHours.isEmpty() ? label : label + " (" + ownHours + ")";
+        return own.isEmpty() ? label : label + " (" + own + ")";
+    }
+
+    /**
+     * "Own hours 12:00 PM–9:00 PM · Remote · Off Fri, Sat · 3 paid leave days a month": what the
+     * person has of their own, joined; '' for someone on the office rules.
+     */
+    static String rulesText(RegisterDto.Staff s) {
+        StringBuilder out = new StringBuilder(hoursText(s.getWorkStart(), s.getWorkEnd(), s.getRemote()));
+        if (s.getOwnWeeklyOff() != null) {
+            String days = s.getOwnWeeklyOff().isEmpty() ? "No weekly off"
+                    : "Off " + String.join(", ", s.getOwnWeeklyOff().stream().map(AttendanceRegisterExcel::dayShort).toList());
+            out.append(out.isEmpty() ? "" : " · ").append(days);
+        }
+        if (s.getOwnPaidLeaveDays() != null) {
+            BigDecimal d = s.getOwnPaidLeaveDays().stripTrailingZeros();
+            String n = d.scale() < 0 ? d.setScale(0).toPlainString() : d.toPlainString();
+            out.append(out.isEmpty() ? "" : " · ").append(n).append(BigDecimal.ONE.compareTo(d) == 0
+                    ? " paid leave day a month" : " paid leave days a month");
+        }
+        return out.toString();
+    }
+
+    /** "FRIDAY" -> "Fri"; anything else as it came. */
+    private static String dayShort(String day) {
+        try {
+            return java.time.DayOfWeek.valueOf(day).getDisplayName(TextStyle.SHORT, Locale.ENGLISH);
+        } catch (IllegalArgumentException e) {
+            return day;
+        }
     }
 
     /** "Own hours 12:00 PM–9:00 PM · Remote" for someone not on the office hours; '' otherwise. */
@@ -311,8 +375,10 @@ public final class AttendanceRegisterExcel {
             case LATE -> "Late";
             case HALF_DAY -> "Half day";
             case NO_CHECKOUT -> "No check-out";
-            case LEAVE -> "Leave";
-            case HALF_LEAVE -> "Half day leave";
+            case LEAVE -> "Paid leave";
+            case HALF_LEAVE -> "Paid half day leave";
+            case LEAVE_UNPAID -> "Leave without pay";
+            case HALF_LEAVE_UNPAID -> "Half day leave without pay";
             case HOLIDAY -> "Holiday";
             case WEEKLY_OFF -> "Weekly off";
             case NOT_IN_YET -> "Not in yet";
@@ -333,6 +399,8 @@ public final class AttendanceRegisterExcel {
         colours.put(DayStatus.ABSENT, IndexedColors.ROSE);
         colours.put(DayStatus.LEAVE, IndexedColors.LIGHT_CORNFLOWER_BLUE);
         colours.put(DayStatus.HALF_LEAVE, IndexedColors.PALE_BLUE);
+        colours.put(DayStatus.LEAVE_UNPAID, IndexedColors.CORAL);
+        colours.put(DayStatus.HALF_LEAVE_UNPAID, IndexedColors.TAN);
         colours.put(DayStatus.HOLIDAY, IndexedColors.LAVENDER);
         colours.put(DayStatus.WEEKLY_OFF, IndexedColors.GREY_25_PERCENT);
         Map<DayStatus, CellStyle> styles = new EnumMap<>(DayStatus.class);

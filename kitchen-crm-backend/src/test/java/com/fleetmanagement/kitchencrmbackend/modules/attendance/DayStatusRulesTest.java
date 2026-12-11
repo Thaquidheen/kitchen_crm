@@ -112,10 +112,49 @@ class DayStatusRulesTest {
     }
 
     @Test
-    void approvedLeaveComesBeforeHolidaysAndWeeklyOff() {
+    void approvedLeaveOnAWorkingDay() {
         assertEquals(DayStatus.LEAVE, notWorked(YESTERDAY, LeaveCover.FULL_DAY, false).status());
         assertEquals(DayStatus.HALF_LEAVE, notWorked(YESTERDAY, LeaveCover.HALF_DAY, false).status());
-        assertEquals(DayStatus.LEAVE, notWorked(SUNDAY, LeaveCover.FULL_DAY, true).status());
+        assertEquals("LV", DayStatus.LEAVE.code());
+        assertEquals("LOP", DayStatus.LEAVE.unpaid().code());
+        assertEquals(DayStatus.HALF_LEAVE_UNPAID, DayStatus.HALF_LEAVE.unpaid());
+        assertEquals(DayStatus.ABSENT, DayStatus.ABSENT.unpaid());
+        assertTrue(DayStatus.LEAVE_UNPAID.leave());
+        assertFalse(DayStatus.ABSENT.leave());
+    }
+
+    @Test
+    void aDayOffIsADayOffEvenInsideApprovedLeave() {
+        // A Sunday or a holiday inside a week of leave is not a leave day: it spends none of the
+        // month's paid leave, so a Monday-to-Monday leave costs six days, not eight.
+        assertEquals(DayStatus.WEEKLY_OFF, notWorked(SUNDAY, LeaveCover.FULL_DAY, false).status());
+        assertEquals(DayStatus.HOLIDAY, notWorked(SUNDAY, LeaveCover.FULL_DAY, true).status());
+        assertEquals(DayStatus.HOLIDAY, notWorked(YESTERDAY, LeaveCover.HALF_DAY, true).status());
+    }
+
+    @Test
+    void ownDaysOffReplaceTheOfficesForThatPerson() {
+        // Someone abroad whose week ends on Friday: Friday off, Sunday a working day.
+        StaffHours abroad = new StaffHours(null, null, true, java.util.EnumSet.of(java.time.DayOfWeek.FRIDAY), null);
+        AttendanceRules theirs = RULES.forPerson(abroad);
+        LocalDate friday = LocalDate.of(2026, 12, 4);
+        assertEquals(DayStatus.WEEKLY_OFF, DayStatusRules.evaluate(friday, NOW, JOINED, null, null, null,
+                LeaveCover.NONE, false, theirs).status());
+        assertEquals(DayStatus.ABSENT, DayStatusRules.evaluate(SUNDAY, NOW, JOINED, null, null, null,
+                LeaveCover.NONE, false, theirs).status());
+        // Leave over their Friday spends nothing; over the office's Sunday it is leave for them.
+        assertEquals(DayStatus.WEEKLY_OFF, DayStatusRules.evaluate(friday, NOW, JOINED, null, null, null,
+                LeaveCover.FULL_DAY, false, theirs).status());
+        assertEquals(DayStatus.LEAVE, DayStatusRules.evaluate(SUNDAY, NOW, JOINED, null, null, null,
+                LeaveCover.FULL_DAY, false, theirs).status());
+        // The office is unchanged, and so is everyone without days off of their own.
+        assertEquals(DayStatus.WEEKLY_OFF, notWorked(SUNDAY, LeaveCover.NONE, false).status());
+        assertEquals(RULES, RULES.forPerson(new StaffHours(null, null, true)));
+        // No day off at all (an empty set of their own) is allowed: every day is a working day.
+        AttendanceRules always = RULES.forPerson(new StaffHours(null, null, false,
+                java.util.EnumSet.noneOf(java.time.DayOfWeek.class), null));
+        assertEquals(DayStatus.ABSENT, DayStatusRules.evaluate(SUNDAY, NOW, JOINED, null, null, null,
+                LeaveCover.NONE, false, always).status());
     }
 
     @Test
