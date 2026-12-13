@@ -18,6 +18,9 @@ export type Shot = { photo: string } | { photoIssue: CameraIssue };
 /** How long the browser's "allow camera?" question may stay unanswered before help is shown. */
 export const CAMERA_WAIT_MS = 20000;
 
+/** How long an opened camera may go without giving a picture (another app holds it, its cover is shut). */
+export const PICTURE_WAIT_MS = 8000;
+
 /** The long side of the picture sent, pixels: enough to recognise a face, about 50 KB. */
 export const PHOTO_SIDE = 640;
 const PHOTO_QUALITY = 0.75;

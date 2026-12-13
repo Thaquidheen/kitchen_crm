@@ -3,6 +3,7 @@ package com.fleetmanagement.kitchencrmbackend.modules.attendance.rules;
 import javax.imageio.ImageIO;
 import javax.imageio.ImageReader;
 import javax.imageio.stream.ImageInputStream;
+import javax.imageio.stream.MemoryCacheImageInputStream;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.util.Base64;
@@ -95,7 +96,8 @@ public final class PhotoRules {
             return false;
         }
         ImageReader reader = readers.next();
-        try (ImageInputStream in = ImageIO.createImageInputStream(new ByteArrayInputStream(b))) {
+        // In memory: ImageIO's own stream goes through a temporary file, and a full disk would make every photo bad.
+        try (ImageInputStream in = new MemoryCacheImageInputStream(new ByteArrayInputStream(b))) {
             reader.setInput(in, true, true);
             return sensible(reader.getWidth(0)) && sensible(reader.getHeight(0));
         } catch (IOException | RuntimeException e) {

@@ -28,12 +28,17 @@ public class AttendancePhotos {
     private PermissionService permissionService;
 
     /**
-     * Makes this the record's only photo of that moment, and returns its id; with no image the old
-     * one is just removed and null returned. Always part of saving the record itself.
+     * Keeps the photo of a record's check-in or check-out and returns its id; null without an image.
+     * The photo it takes the place of, if any, is removed. Always part of saving the record itself.
+     *
+     * <p>Removed by its id and only when there is one: a DELETE that finds nothing would lock the end
+     * of the index, and two people checking in at the same moment would then wait on each other.
      */
     @Transactional(propagation = Propagation.MANDATORY)
-    public Long replace(Long recordId, String moment, byte[] image, LocalDateTime at) {
-        repository.deleteOf(recordId, moment);
+    public Long keep(Long previousId, Long recordId, String moment, byte[] image, LocalDateTime at) {
+        if (previousId != null) {
+            repository.deleteUnread(previousId);
+        }
         if (image == null) {
             return null;
         }

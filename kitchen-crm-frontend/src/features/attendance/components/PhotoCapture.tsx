@@ -9,6 +9,7 @@ import {
   issueFromCameraError,
   myPhoneKind,
   PHOTO_SIDE,
+  PICTURE_WAIT_MS,
   takePicture,
   type CameraIssue,
   type Shot,
@@ -64,8 +65,16 @@ export const PhotoCapture: React.FC<{
           t.onended = () => {
             if (!over) {setIssue('UNAVAILABLE');}
           };
+          // Paused by the phone (a call, the browser in the background): nothing to take until it is back.
+          t.onmute = () => {
+            if (!over) {setLive(false);}
+          };
+          t.onunmute = () => {
+            if (!over) {setLive(!!video.current?.videoWidth);}
+          };
         });
         setIssue(null);
+        setLive(false);
         setStream(s);
       })
       .catch((e: unknown) => {
@@ -79,13 +88,21 @@ export const PhotoCapture: React.FC<{
     };
   }, [attempt]);
 
+  // Opened, but no picture comes: say so, so that nobody is left waiting without a way on.
+  const waiting = !!stream && !live && !photo && !issue;
+  useEffect(() => {
+    if (!waiting) {return undefined;}
+    const timer = setTimeout(() => setIssue('UNAVAILABLE'), PICTURE_WAIT_MS);
+    return () => clearTimeout(timer);
+  }, [waiting]);
+
   // The video element comes and goes (the help, the taken picture), so it is given the camera as it appears.
   const attach = useCallback(
     (el: HTMLVideoElement | null) => {
       video.current = el;
       if (el && stream) {
         el.srcObject = stream;
-        // Refused only when the box is already closing; the picture is then not needed.
+        // When it will not play no picture comes, which the wait above ends.
         el.play()?.catch(() => undefined);
       }
     },

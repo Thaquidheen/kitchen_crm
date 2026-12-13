@@ -36,7 +36,8 @@ export const PhotoThumb: React.FC<{
 
 const Picture: React.FC<{ id: number; title: string; size: number }> = ({ id, title, size }) => {
   const [open, setOpen] = useState(false);
-  const { data, isError } = useGetAttendancePhotoQuery(id);
+  // currentData, not data: while another day's photo loads (or fails) the last one must not stand in for it.
+  const { currentData: data, isError } = useGetAttendancePhotoQuery(id);
   const box =
     'shrink-0 rounded-[9px] overflow-hidden border border-background-600 bg-background-700 flex items-center justify-center text-text-500';
   if (!data) {

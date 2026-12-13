@@ -14,8 +14,8 @@ public interface AttendancePhotoRepository extends JpaRepository<AttendancePhoto
     @Query("SELECT r.userId FROM AttendancePhoto p, AttendanceRecord r WHERE p.id = :id AND r.id = p.recordId")
     Long findOwner(@Param("id") Long id);
 
-    /** Removes a record's photo of one moment, without reading it. Runs in the caller's transaction. */
+    /** Removes one photo without reading it. Runs in the caller's transaction. */
     @Modifying
-    @Query("DELETE FROM AttendancePhoto p WHERE p.recordId = :recordId AND p.moment = :moment")
-    int deleteOf(@Param("recordId") Long recordId, @Param("moment") String moment);
+    @Query("DELETE FROM AttendancePhoto p WHERE p.id = :id")
+    int deleteUnread(@Param("id") Long id);
 }

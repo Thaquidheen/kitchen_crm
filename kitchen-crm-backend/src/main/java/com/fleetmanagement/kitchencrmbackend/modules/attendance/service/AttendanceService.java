@@ -213,7 +213,7 @@ public class AttendanceService {
             recordId = new TransactionTemplate(transactionManager).execute(status -> {
                 // The photo points at its day, so the day is written first and its photo's id after.
                 AttendanceRecord saved = recordRepository.saveAndFlush(day);
-                saved.setCheckInPhotoId(photos.replace(saved.getId(), AttendancePhotos.IN, shot.image(), now));
+                saved.setCheckInPhotoId(photos.keep(saved.getCheckInPhotoId(), saved.getId(), AttendancePhotos.IN, shot.image(), now));
                 return saved.getId();
             });
         } catch (DataIntegrityViolationException e) {
@@ -246,7 +246,7 @@ public class AttendanceService {
         Fix fix = staffHours.of(person.id()).remote() ? LocationRules.remote() : fix(body);
         Shot shot = shot(body);
         LocalDateTime now = now();
-        AttendanceRecord rec = recordRepository.findByUserIdAndWorkDate(person.id(), now.toLocalDate()).orElse(null);
+        AttendanceRecord rec = held(person.id(), now.toLocalDate());
         if (rec == null || rec.getCheckInAt() == null) {
             return ApiResponse.error("You have not checked in today. Check in first.");
         }
@@ -270,6 +270,16 @@ public class AttendanceService {
         return ApiResponse.success(message, myToday(user));
     }
 
+    /**
+     * The person's day, kept to this transaction: a check-out from a second phone, or a correction,
+     * waits for the first and then sees what it wrote, so the day never points at a photo the other
+     * one removed. Looked up by its id, so a day that does not exist locks nothing.
+     */
+    private AttendanceRecord held(Long userId, LocalDate date) {
+        Long id = recordRepository.findIdOf(userId, date);
+        return id == null ? null : recordRepository.findHeldById(id).orElse(null);
+    }
+
     private static Fix fix(CheckRequest body) {
         return body == null ? LocationRules.read(null, null, null, null)
                 : LocationRules.read(body.getLatitude(), body.getLongitude(), body.getAccuracy(), body.getLocationIssue());
@@ -280,7 +290,7 @@ public class AttendanceService {
     }
 
     private void setCheckOutPhoto(AttendanceRecord rec, Shot shot, LocalDateTime at) {
-        rec.setCheckOutPhotoId(photos.replace(rec.getId(), AttendancePhotos.OUT, shot.image(), at));
+        rec.setCheckOutPhotoId(photos.keep(rec.getCheckOutPhotoId(), rec.getId(), AttendancePhotos.OUT, shot.image(), at));
         rec.setCheckOutPhotoIssue(shot.issue());
     }
 
@@ -474,7 +484,7 @@ public class AttendanceService {
         if ((inText != null && in == null) || (outText != null && out == null)) {
             return ApiResponse.error("Give the times like 9:30 AM");
         }
-        AttendanceRecord rec = recordRepository.findByUserIdAndWorkDate(person.id(), date).orElse(null);
+        AttendanceRecord rec = held(person.id(), date);
         if (in == null && out == null) {
             if (rec != null) {
                 recordRepository.delete(rec);
