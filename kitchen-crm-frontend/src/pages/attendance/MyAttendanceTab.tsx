@@ -45,6 +45,7 @@ import { CheckInButton } from '@/features/attendance/components/CheckInButton';
 import { FIELD, MonthSwitcher, Panel } from '@/features/attendance/components/MonthSwitcher';
 import { LeaveStatusPill, StatusLegend, StatusPill } from '@/features/attendance/components/StatusPill';
 import { PlaceAttribution, PlaceBadge } from '@/features/attendance/components/PlaceBadge';
+import { PhotoThumb } from '@/features/attendance/components/PhotoThumb';
 import { anyAddress } from '@/features/attendance/location';
 
 const WEEK_HEAD = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
@@ -224,6 +225,20 @@ function MyMonth({ currentMonth }: { currentMonth: string }) {
                 {picked.checkInAt && (
                   <div className="text-text-700">
                     In {fmtClock(picked.checkInAt)} · Out {fmtClock(picked.checkOutAt) || '—'} · {fmtHours(picked.hours)}
+                  </div>
+                )}
+                {(picked.checkInPhoto || picked.checkOutPhoto) && (
+                  <div className="flex items-start gap-x-4 gap-y-2 flex-wrap text-[12px] text-text-500">
+                    {picked.checkInPhoto && (
+                      <span className="inline-flex items-start gap-1.5">
+                        In <PhotoThumb photo={picked.checkInPhoto} title={`In ${fmtClock(picked.checkInAt)}`} size={72} />
+                      </span>
+                    )}
+                    {picked.checkOutPhoto && (
+                      <span className="inline-flex items-start gap-1.5">
+                        Out <PhotoThumb photo={picked.checkOutPhoto} title={`Out ${fmtClock(picked.checkOutAt)}`} size={72} />
+                      </span>
+                    )}
                   </div>
                 )}
                 {(picked.checkInLocation || picked.checkOutLocation) && (

@@ -12,12 +12,14 @@ import type {
   AttendanceRules,
   AttendanceTotals,
   CheckLocation,
+  CheckPhoto,
   DayOfWeekName,
   DayStatus,
   LeaveRequest,
   LeaveStatus,
   TodayRow,
 } from './types';
+import { withoutPhoto } from './camera';
 
 /* ---------- Status look ---------- */
 
@@ -376,7 +378,7 @@ export const paidLeaveBalanceText = (t: Pick<AttendanceTotals, 'paidLeaveDays' |
  * What a list of days or people can be narrowed to: '' for everything, a day status, or a group:
  * CHECKED_IN (came in, whatever else), LATE (the late flag on any day worked: someone late and
  * still working reads IN), ON_LEAVE (any leave, paid or not), OUTSIDE, NO_LOCATION and REMOTE
- * (where the check-in was done from), CORRECTED (times set by hand).
+ * (where the check-in was done from), NO_PHOTO (checked in or out without a photo), CORRECTED (times set by hand).
  */
 export type StatusFilter =
   | ''
@@ -385,6 +387,7 @@ export type StatusFilter =
   | 'ON_LEAVE'
   | 'OUTSIDE'
   | 'NO_LOCATION'
+  | 'NO_PHOTO'
   | 'REMOTE'
   | 'CORRECTED';
 
@@ -413,6 +416,7 @@ export const STATUS_FILTERS: StatusFilterMeta[] = [
   { key: 'WEEKLY_OFF', label: 'Weekly off', st: 'draft' },
   { key: 'OUTSIDE', label: 'Outside office', st: 'potential' },
   { key: 'NO_LOCATION', label: 'No location', st: 'lost' },
+  { key: 'NO_PHOTO', label: 'No photo', st: 'lost' },
   { key: 'REMOTE', label: 'Remote', st: 'lead' },
   { key: 'CORRECTED', label: 'Corrected', st: 'draft' },
 ];
@@ -420,13 +424,14 @@ export const STATUS_FILTERS: StatusFilterMeta[] = [
 /** The filters the Today board offers: who is in, who is not, and from where. */
 export const TODAY_FILTERS: StatusFilter[] = [
   'CHECKED_IN', 'IN', 'PRESENT', 'LATE', 'HALF_DAY', 'NO_CHECKOUT', 'NOT_IN_YET', 'ABSENT',
-  'ON_LEAVE', 'LEAVE_UNPAID', 'HOLIDAY', 'WEEKLY_OFF', 'OUTSIDE', 'NO_LOCATION', 'REMOTE',
+  'ON_LEAVE', 'LEAVE_UNPAID', 'HOLIDAY', 'WEEKLY_OFF', 'OUTSIDE', 'NO_LOCATION', 'NO_PHOTO', 'REMOTE',
 ];
 
 /** The filters the register offers: every status a day can have, and the marks on a day. */
 export const REGISTER_FILTERS: StatusFilter[] = [
   'PRESENT', 'LATE', 'HALF_DAY', 'NO_CHECKOUT', 'ABSENT', 'LEAVE', 'HALF_LEAVE', 'LEAVE_UNPAID',
-  'HALF_LEAVE_UNPAID', 'HOLIDAY', 'WEEKLY_OFF', 'IN', 'NOT_IN_YET', 'OUTSIDE', 'NO_LOCATION', 'REMOTE', 'CORRECTED',
+  'HALF_LEAVE_UNPAID', 'HOLIDAY', 'WEEKLY_OFF', 'IN', 'NOT_IN_YET', 'OUTSIDE', 'NO_LOCATION', 'NO_PHOTO', 'REMOTE',
+  'CORRECTED',
 ];
 
 /** What a filter looks at on a day of the register or a row of the Today board. */
@@ -435,6 +440,8 @@ export interface FilterableDay {
   late?: boolean | null;
   checkInAt?: string | null;
   checkInLocation?: CheckLocation | null;
+  checkInPhoto?: CheckPhoto | null;
+  checkOutPhoto?: CheckPhoto | null;
   corrected?: boolean | null;
   /** Works remotely (a Today row); a check-in from a remote worker reads REMOTE anyway. */
   remote?: boolean | null;
@@ -457,6 +464,8 @@ export const dayMatches = (filter: StatusFilter, d: FilterableDay): boolean => {
       return d.checkInLocation?.place === 'OUTSIDE';
     case 'NO_LOCATION':
       return d.checkInLocation?.place === 'NONE';
+    case 'NO_PHOTO':
+      return withoutPhoto(d.checkInPhoto) || withoutPhoto(d.checkOutPhoto);
     case 'REMOTE':
       return d.remote === true || d.checkInLocation?.place === 'REMOTE';
     case 'CORRECTED':

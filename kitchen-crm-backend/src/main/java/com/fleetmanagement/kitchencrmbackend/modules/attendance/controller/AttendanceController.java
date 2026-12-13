@@ -19,6 +19,7 @@ import com.fleetmanagement.kitchencrmbackend.modules.attendance.dto.StaffHoursRe
 import com.fleetmanagement.kitchencrmbackend.modules.attendance.dto.StaffPickDto;
 import com.fleetmanagement.kitchencrmbackend.modules.attendance.dto.TodayBoardRowDto;
 import com.fleetmanagement.kitchencrmbackend.modules.attendance.export.AttendanceRegisterExcel;
+import com.fleetmanagement.kitchencrmbackend.modules.attendance.service.AttendancePhotos;
 import com.fleetmanagement.kitchencrmbackend.modules.attendance.service.AttendanceService;
 import com.fleetmanagement.kitchencrmbackend.modules.attendance.service.AttendanceSettingsService;
 import com.fleetmanagement.kitchencrmbackend.modules.attendance.service.LeaveService;
@@ -64,6 +65,8 @@ public class AttendanceController {
     @Autowired
     private StaffHoursService staffHoursService;
     @Autowired
+    private AttendancePhotos photos;
+    @Autowired
     private PermissionService permissionService;
 
     private static <T> ResponseEntity<ApiResponse<T>> respond(ApiResponse<T> r) {
@@ -99,6 +102,24 @@ public class AttendanceController {
     public ResponseEntity<ApiResponse<MyMonthDto>> myMonth(@RequestParam(required = false) String month,
                                                            @AuthenticationPrincipal UserPrincipal user) {
         return respond(attendanceService.myMonth(user, month == null ? currentMonth() : month));
+    }
+
+    /**
+     * The photo of a check-in or check-out. Open in PermissionInterceptor and checked by
+     * AttendancePhotos: the person may see their own, whoever has the register everyone's. Anyone
+     * else is told there is none.
+     */
+    @GetMapping("/photos/{id}")
+    public ResponseEntity<?> photo(@PathVariable Long id, @AuthenticationPrincipal UserPrincipal user) {
+        byte[] image = photos.open(id, user);
+        if (image == null) {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND).body(ApiResponse.error(AttendancePhotos.NOT_FOUND));
+        }
+        return ResponseEntity.ok()
+                .contentType(MediaType.IMAGE_JPEG)
+                .cacheControl(CacheControl.noStore())
+                .header("X-Content-Type-Options", "nosniff")
+                .body(image);
     }
 
     // ---- everyone (attendance.register, attendance.correct)

@@ -30,6 +30,9 @@ public class AttendanceDayDto {
     private LocationDto checkInLocation;
     /** Where the last check-out was done from. */
     private LocationDto checkOutLocation;
+    /** The photos taken at the check-in and the last check-out; null when there is nothing to say (see PhotoDto). */
+    private PhotoDto checkInPhoto;
+    private PhotoDto checkOutPhoto;
     private String checkInNote;
     private String checkOutNote;
     /** The times were set by hand. */

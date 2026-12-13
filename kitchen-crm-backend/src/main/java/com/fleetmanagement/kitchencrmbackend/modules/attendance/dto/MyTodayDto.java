@@ -28,6 +28,9 @@ public class MyTodayDto {
     /** Where today's check-in and last check-out were done from (see LocationDto). */
     private LocationDto checkInLocation;
     private LocationDto checkOutLocation;
+    /** The photos taken at them (see PhotoDto). */
+    private PhotoDto checkInPhoto;
+    private PhotoDto checkOutPhoto;
     private Boolean canCheckIn;
     /** True once checked in, also after a check-out: checking out again moves the time. */
     private Boolean canCheckOut;

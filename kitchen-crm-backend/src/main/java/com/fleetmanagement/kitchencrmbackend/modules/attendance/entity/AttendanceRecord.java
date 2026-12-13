@@ -82,6 +82,20 @@ public class AttendanceRecord {
     @Column(name = "check_out_place")
     private String checkOutPlace;
 
+    // The photo taken at each (V171, attendance_photos), or why there is none; both empty on rows
+    // from before photos were taken, and on days set by hand.
+    @Column(name = "check_in_photo_id")
+    private Long checkInPhotoId;
+
+    @Column(name = "check_in_photo_issue")
+    private String checkInPhotoIssue;
+
+    @Column(name = "check_out_photo_id")
+    private Long checkOutPhotoId;
+
+    @Column(name = "check_out_photo_issue")
+    private String checkOutPhotoIssue;
+
     @Column(name = "corrected_by_user_id")
     private Long correctedByUserId;
 

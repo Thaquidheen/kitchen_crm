@@ -1,8 +1,8 @@
 /**
  * Attendance API - RTK Query endpoints under /api/v1/attendance.
  *
- * Every time is stamped by the server clock: a check-in or check-out sends a note and where the
- * phone was (or why it could not say), never a time from the browser.
+ * Every time is stamped by the server clock: a check-in or check-out sends a note, where the phone
+ * was and a photo (or why there is none), never a time from the browser.
  */
 import { baseApi } from '@/app/baseApi';
 import type { ApiResponse } from '@/types/api.types';
@@ -64,6 +64,27 @@ export const attendanceAPI = api.injectEndpoints({
       query: (month) => ({ url: '/attendance/me/month', params: { month } }),
       transformResponse: unwrap<MyMonth>('Failed to load your month'),
       providesTags: [ME],
+    }),
+
+    /**
+     * A check-in's photo as a data URL (it needs the sign-in, so an <img> cannot load it by its
+     * address). An id always means the same picture: a new photo gets a new id.
+     */
+    getAttendancePhoto: builder.query<string, number>({
+      query: (id) => ({
+        url: `/attendance/photos/${id}`,
+        responseHandler: async (response) => {
+          if (!response.ok) {return response.json().catch(() => null);}
+          const blob = await response.blob();
+          return new Promise<string>((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = () => resolve(reader.result as string);
+            reader.onerror = () => reject(reader.error);
+            reader.readAsDataURL(blob);
+          });
+        },
+      }),
+      keepUnusedDataFor: 300,
     }),
 
     getTodayBoard: builder.query<TodayRow[], void>({
@@ -202,6 +223,7 @@ export const {
   useCheckInMutation,
   useCheckOutMutation,
   useGetMyMonthQuery,
+  useGetAttendancePhotoQuery,
   useGetTodayBoardQuery,
   useGetRegisterQuery,
   useDownloadRegisterMutation,

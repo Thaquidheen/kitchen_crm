@@ -1,7 +1,7 @@
 /**
  * "Today": who is in, who is late, who has not come yet, who is away, and where each check-in and
  * check-out was done from (office, outside with the distance, or no location), with the place in
- * words once the server has looked it up. The count cards and the chips under them narrow the
+ * words once the server has looked it up, and the photo taken then. The count cards and the chips under them narrow the
  * table to one group (checked in, late, absent, outside the office…). Re-read every minute so the
  * board fills up as people check in.
  */
@@ -25,6 +25,7 @@ import {
 import { Panel } from '@/features/attendance/components/MonthSwitcher';
 import { StatusPill } from '@/features/attendance/components/StatusPill';
 import { PlaceAttribution, PlaceBadge } from '@/features/attendance/components/PlaceBadge';
+import { PhotoThumb } from '@/features/attendance/components/PhotoThumb';
 import { anyAddress } from '@/features/attendance/location';
 
 const thClass = 'px-3 py-[9px] text-left text-[11px] font-[650] tracking-[0.05em] uppercase text-text-500';
@@ -51,6 +52,7 @@ const NOBODY: Partial<Record<StatusFilter, string>> = {
   WEEKLY_OFF: 'Nobody has a weekly off today.',
   OUTSIDE: 'Nobody has checked in outside the office today.',
   NO_LOCATION: 'Nobody has checked in without a location today.',
+  NO_PHOTO: 'Nobody has checked in or out without a photo today.',
   REMOTE: 'Nobody works remotely.',
 };
 
@@ -195,12 +197,22 @@ export function TodayTab() {
                       </td>
                       {/* No nowrap on the cell: the place in words under the badge wraps within its own width. */}
                       <td className="px-3 py-2.5 text-[13px] text-text-900 tabular-nums">
-                        <div className="whitespace-nowrap">{fmtClock(r.checkInAt) || '—'}</div>
-                        <PlaceBadge location={r.checkInLocation} small address />
+                        <div className="flex items-start gap-2">
+                          <PhotoThumb photo={r.checkInPhoto} title={`${r.name} · In ${fmtClock(r.checkInAt)}`} />
+                          <div className="min-w-0">
+                            <div className="whitespace-nowrap">{fmtClock(r.checkInAt) || '—'}</div>
+                            <PlaceBadge location={r.checkInLocation} small address />
+                          </div>
+                        </div>
                       </td>
                       <td className="px-3 py-2.5 text-[13px] text-text-900 tabular-nums">
-                        <div className="whitespace-nowrap">{fmtClock(r.checkOutAt) || '—'}</div>
-                        <PlaceBadge location={r.checkOutLocation} small address />
+                        <div className="flex items-start gap-2">
+                          <PhotoThumb photo={r.checkOutPhoto} title={`${r.name} · Out ${fmtClock(r.checkOutAt)}`} />
+                          <div className="min-w-0">
+                            <div className="whitespace-nowrap">{fmtClock(r.checkOutAt) || '—'}</div>
+                            <PlaceBadge location={r.checkOutLocation} small address />
+                          </div>
+                        </div>
                       </td>
                       <td className="px-3 py-2.5 text-[13px] text-text-700 tabular-nums">
                         {r.checkInAt ? fmtHours(r.hours) : '—'}
