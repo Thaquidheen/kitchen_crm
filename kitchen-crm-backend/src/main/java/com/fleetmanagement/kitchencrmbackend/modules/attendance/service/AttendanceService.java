@@ -10,6 +10,7 @@ import com.fleetmanagement.kitchencrmbackend.modules.attendance.dto.LeaveSummary
 import com.fleetmanagement.kitchencrmbackend.modules.attendance.dto.LocationDto;
 import com.fleetmanagement.kitchencrmbackend.modules.attendance.dto.MyMonthDto;
 import com.fleetmanagement.kitchencrmbackend.modules.attendance.dto.MyTodayDto;
+import com.fleetmanagement.kitchencrmbackend.modules.attendance.dto.PhotoDto;
 import com.fleetmanagement.kitchencrmbackend.modules.attendance.dto.RegisterDto;
 import com.fleetmanagement.kitchencrmbackend.modules.attendance.dto.TodayBoardRowDto;
 import com.fleetmanagement.kitchencrmbackend.modules.attendance.entity.AttendanceHoliday;
@@ -28,6 +29,8 @@ import com.fleetmanagement.kitchencrmbackend.modules.attendance.rules.LocationRu
 import com.fleetmanagement.kitchencrmbackend.modules.attendance.rules.LocationRules.Office;
 import com.fleetmanagement.kitchencrmbackend.modules.attendance.rules.LocationRules.Place;
 import com.fleetmanagement.kitchencrmbackend.modules.attendance.rules.PaidLeaveLedger;
+import com.fleetmanagement.kitchencrmbackend.modules.attendance.rules.PhotoRules;
+import com.fleetmanagement.kitchencrmbackend.modules.attendance.rules.PhotoRules.Shot;
 import com.fleetmanagement.kitchencrmbackend.modules.attendance.rules.StaffHours;
 import com.fleetmanagement.kitchencrmbackend.modules.attendance.service.AttendanceStaff.Person;
 import com.fleetmanagement.kitchencrmbackend.security.UserPrincipal;
@@ -35,7 +38,9 @@ import com.fleetmanagement.kitchencrmbackend.security.ViewerScope;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.math.BigDecimal;
 import java.time.DayOfWeek;
@@ -87,6 +92,10 @@ public class AttendanceService {
     private StaffHoursService staffHours;
     @Autowired
     private AttendancePlaces places;
+    @Autowired
+    private AttendancePhotos photos;
+    @Autowired
+    private PlatformTransactionManager transactionManager;
 
     /** Where the Today board puts each status: working now first, then those who came and went. */
     private static final Map<DayStatus, Integer> BOARD_ORDER = new HashMap<>();
@@ -144,6 +153,8 @@ public class AttendanceService {
         dto.setCheckOutAt(hhmm(checkOut(rec)));
         dto.setCheckInLocation(checkInLocation(rec, data.office));
         dto.setCheckOutLocation(checkOutLocation(rec, data.office));
+        dto.setCheckInPhoto(checkInPhoto(rec));
+        dto.setCheckOutPhoto(checkOutPhoto(rec));
         boolean in = checkIn(rec) != null;
         if (in) {
             LocalDateTime until = checkOut(rec) != null ? checkOut(rec) : now;
@@ -155,7 +166,7 @@ public class AttendanceService {
     }
 
     /**
-     * The first check-in of the day. Not one transaction on purpose: two taps at once both try to
+     * The first check-in of the day. Only the saving is a transaction (the day and its photo together): two taps at once both try to
      * insert, the database's unique (person, day) refuses the second, and that one is told it was
      * already done instead of getting an error.
      */
@@ -174,6 +185,8 @@ public class AttendanceService {
         // Never refused for its location: without one the reason is kept instead. Someone who works
         // remotely is not asked; that they were remote is kept on the check-in itself.
         Fix fix = staffHours.of(person.id()).remote() ? LocationRules.remote() : fix(body);
+        // The same goes for the photo, which is asked of everyone, remote or not.
+        Shot shot = shot(body);
         LocalDateTime now = now();
         LocalDate today = now.toLocalDate();
         AttendanceRecord rec = recordRepository.findByUserIdAndWorkDate(person.id(), today).orElse(null);
@@ -192,9 +205,17 @@ public class AttendanceService {
         rec.setCheckInLng(fix.longitude());
         rec.setCheckInAccuracyM(fix.accuracyMeters());
         rec.setCheckInLocationIssue(fix.issue());
+        rec.setCheckInPhotoIssue(shot.issue());
         rec.setUpdatedAt(now);
+        AttendanceRecord day = rec;
+        Long recordId;
         try {
-            recordRepository.saveAndFlush(rec);
+            recordId = new TransactionTemplate(transactionManager).execute(status -> {
+                // The photo points at its day, so the day is written first and its photo's id after.
+                AttendanceRecord saved = recordRepository.saveAndFlush(day);
+                saved.setCheckInPhotoId(photos.keep(saved.getCheckInPhotoId(), saved.getId(), AttendancePhotos.IN, shot.image(), now));
+                return saved.getId();
+            });
         } catch (DataIntegrityViolationException e) {
             AttendanceRecord other = recordRepository.findByUserIdAndWorkDate(person.id(), today).orElse(null);
             if (other != null && other.getCheckInAt() != null) {
@@ -203,7 +224,7 @@ public class AttendanceService {
             throw e;
         }
         // The place in words is looked up afterwards, so the tap is not kept waiting on the map service.
-        places.fillLater(rec.getId(), true, fix.latitude(), fix.longitude());
+        places.fillLater(recordId, true, fix.latitude(), fix.longitude());
         return ApiResponse.success("Checked in at " + now.format(CLOCK), myToday(user));
     }
 
@@ -223,8 +244,9 @@ public class AttendanceService {
         }
         // Never refused for its location: without one the reason is kept instead. Remote: see checkIn.
         Fix fix = staffHours.of(person.id()).remote() ? LocationRules.remote() : fix(body);
+        Shot shot = shot(body);
         LocalDateTime now = now();
-        AttendanceRecord rec = recordRepository.findByUserIdAndWorkDate(person.id(), now.toLocalDate()).orElse(null);
+        AttendanceRecord rec = held(person.id(), now.toLocalDate());
         if (rec == null || rec.getCheckInAt() == null) {
             return ApiResponse.error("You have not checked in today. Check in first.");
         }
@@ -238,8 +260,9 @@ public class AttendanceService {
         if (cleanNote != null) {
             rec.setCheckOutNote(cleanNote);
         }
-        // Like the time, the location is the last check-out's.
+        // Like the time, the location and the photo are the last check-out's.
         setCheckOutLocation(rec, fix);
+        setCheckOutPhoto(rec, shot, now);
         rec.setUpdatedAt(now);
         recordRepository.save(rec);
         places.fillLater(rec.getId(), false, fix.latitude(), fix.longitude());
@@ -247,9 +270,28 @@ public class AttendanceService {
         return ApiResponse.success(message, myToday(user));
     }
 
+    /**
+     * The person's day, kept to this transaction: a check-out from a second phone, or a correction,
+     * waits for the first and then sees what it wrote, so the day never points at a photo the other
+     * one removed. Looked up by its id, so a day that does not exist locks nothing.
+     */
+    private AttendanceRecord held(Long userId, LocalDate date) {
+        Long id = recordRepository.findIdOf(userId, date);
+        return id == null ? null : recordRepository.findHeldById(id).orElse(null);
+    }
+
     private static Fix fix(CheckRequest body) {
         return body == null ? LocationRules.read(null, null, null, null)
                 : LocationRules.read(body.getLatitude(), body.getLongitude(), body.getAccuracy(), body.getLocationIssue());
+    }
+
+    private static Shot shot(CheckRequest body) {
+        return body == null ? PhotoRules.read(null, null) : PhotoRules.read(body.getPhoto(), body.getPhotoIssue());
+    }
+
+    private void setCheckOutPhoto(AttendanceRecord rec, Shot shot, LocalDateTime at) {
+        rec.setCheckOutPhotoId(photos.keep(rec.getCheckOutPhotoId(), rec.getId(), AttendancePhotos.OUT, shot.image(), at));
+        rec.setCheckOutPhotoIssue(shot.issue());
     }
 
     private static void setCheckOutLocation(AttendanceRecord rec, Fix fix) {
@@ -328,6 +370,8 @@ public class AttendanceService {
             row.setLeave(summary(leave));
             row.setCheckInLocation(checkInLocation(rec, data.office));
             row.setCheckOutLocation(checkOutLocation(rec, data.office));
+            row.setCheckInPhoto(checkInPhoto(rec));
+            row.setCheckOutPhoto(checkOutPhoto(rec));
             row.setWorkStart(own.hasOwnHours() ? own.start().format(HH_MM) : null);
             row.setWorkEnd(own.hasOwnHours() ? own.end().format(HH_MM) : null);
             row.setRemote(own.remote());
@@ -440,7 +484,7 @@ public class AttendanceService {
         if ((inText != null && in == null) || (outText != null && out == null)) {
             return ApiResponse.error("Give the times like 9:30 AM");
         }
-        AttendanceRecord rec = recordRepository.findByUserIdAndWorkDate(person.id(), date).orElse(null);
+        AttendanceRecord rec = held(person.id(), date);
         if (in == null && out == null) {
             if (rec != null) {
                 recordRepository.delete(rec);
@@ -469,10 +513,13 @@ public class AttendanceService {
         rec.setCheckInAt(inAt);
         rec.setCheckOutAt(outAt);
         if (outAt == null) {
-            // No check-out left, so no place it was done from either. A check-in or check-out the
-            // person made keeps its location when only its time is corrected; one set by hand has
-            // none and shows none.
+            // No check-out left, so no place it was done from and no photo of it either. A check-in or
+            // check-out the person made keeps both when only its time is corrected; one set by hand
+            // has none and shows none.
             setCheckOutLocation(rec, new Fix(null, null, null, null));
+            if (rec.getId() != null) {
+                setCheckOutPhoto(rec, new Shot(null, null), now);
+            }
         }
         rec.setCorrectedByUserId(by != null ? by.getId() : null);
         rec.setCorrectedByName(by != null ? by.getName() : null);
@@ -702,6 +749,8 @@ public class AttendanceService {
             dto.setCheckOutNote(rec.getCheckOutNote());
             dto.setCheckInLocation(checkInLocation(rec, data.office));
             dto.setCheckOutLocation(checkOutLocation(rec, data.office));
+            dto.setCheckInPhoto(checkInPhoto(rec));
+            dto.setCheckOutPhoto(checkOutPhoto(rec));
             dto.setCorrected(rec.getCorrectedAt() != null);
             dto.setCorrectedByName(rec.getCorrectedByName());
             dto.setCorrectedAt(rec.getCorrectedAt());
@@ -771,6 +820,23 @@ public class AttendanceService {
         }
         return location(rec.getCheckOutLat(), rec.getCheckOutLng(), rec.getCheckOutAccuracyM(),
                 rec.getCheckOutLocationIssue(), office, rec.getCheckOutPlace());
+    }
+
+    /** The photo of the day's check-in, or why there is none; null without a check-in or with nothing to say. */
+    static PhotoDto checkInPhoto(AttendanceRecord rec) {
+        return checkIn(rec) == null ? null : photo(rec.getCheckInPhotoId(), rec.getCheckInPhotoIssue());
+    }
+
+    /** The same for the day's last check-out. */
+    static PhotoDto checkOutPhoto(AttendanceRecord rec) {
+        return checkOut(rec) == null ? null : photo(rec.getCheckOutPhotoId(), rec.getCheckOutPhotoIssue());
+    }
+
+    private static PhotoDto photo(Long id, String issue) {
+        if (id != null) {
+            return new PhotoDto(id, null);
+        }
+        return issue == null ? null : new PhotoDto(null, issue);
     }
 
     static LocationDto location(BigDecimal lat, BigDecimal lng, Integer accuracy, String issue, Office office) {

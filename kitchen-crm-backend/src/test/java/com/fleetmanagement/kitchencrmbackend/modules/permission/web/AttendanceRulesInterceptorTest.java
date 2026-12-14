@@ -29,6 +29,16 @@ class AttendanceRulesInterceptorTest {
     }
 
     @Test
+    void aPhotoIsCheckedByWhoItIsOf() {
+        // open here: one's own or, with the register, anyone's (AttendancePhotos decides)
+        assertNull(PermissionInterceptor.needed("GET", BASE + "/photos/7"));
+        // nothing else under it is
+        assertEquals(Permission.ATTENDANCE_REGISTER, PermissionInterceptor.needed("GET", BASE + "/photos"));
+        assertEquals(Permission.ATTENDANCE_REGISTER, PermissionInterceptor.needed("GET", BASE + "/photos/7/x"));
+        assertEquals(Permission.ATTENDANCE_REGISTER, PermissionInterceptor.needed("DELETE", BASE + "/photos/7"));
+    }
+
+    @Test
     void leave() {
         assertEquals(Permission.ATTENDANCE_LEAVE, PermissionInterceptor.needed("POST", BASE + "/leave"));
         assertEquals(Permission.ATTENDANCE_LEAVE, PermissionInterceptor.needed("GET", BASE + "/leave/mine"));

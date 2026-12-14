@@ -62,13 +62,28 @@ export interface CheckLocation {
   address?: string | null;
 }
 
-/** POST /check-in and /check-out. A location, or the reason there is none; never a time. */
+/** Why there is no photo. The screens send the first four; the server adds the others. */
+export type PhotoIssue = 'DENIED' | 'UNAVAILABLE' | 'TIMEOUT' | 'UNSUPPORTED' | 'NOT_SENT' | 'INVALID';
+
+/**
+ * The photo of a check-in or check-out: its id (GET /photos/{id} gives the picture), or why there
+ * is none. A day from before photos were taken, or one set by hand, has neither and is not sent.
+ */
+export interface CheckPhoto {
+  id?: number | null;
+  issue?: PhotoIssue | string | null;
+}
+
+/** POST /check-in and /check-out. A location and a photo, or the reason there is none; never a time. */
 export interface CheckBody {
   note?: string;
   latitude?: number;
   longitude?: number;
   accuracy?: number;
   locationIssue?: LocationIssue;
+  /** A JPEG data URL from the phone's camera. */
+  photo?: string;
+  photoIssue?: PhotoIssue;
 }
 
 /** PUT /settings/office-location. Latitude and longitude both null remove the office location. */
@@ -95,6 +110,8 @@ export interface MyToday {
   canCheckOut: boolean;
   checkInLocation?: CheckLocation | null;
   checkOutLocation?: CheckLocation | null;
+  checkInPhoto?: CheckPhoto | null;
+  checkOutPhoto?: CheckPhoto | null;
   /** "HH:mm": when this person's day starts and ends (their own hours when they have them). */
   officeStart: string;
   officeEnd: string;
@@ -145,6 +162,8 @@ export interface AttendanceDay {
   checkInLocation?: CheckLocation | null;
   /** Where the last check-out was done from. */
   checkOutLocation?: CheckLocation | null;
+  checkInPhoto?: CheckPhoto | null;
+  checkOutPhoto?: CheckPhoto | null;
   /** Someone set or changed the times by hand. */
   corrected?: boolean;
   correctedByName?: string | null;
@@ -201,6 +220,8 @@ export interface TodayRow {
   hours: number | null;
   checkInLocation?: CheckLocation | null;
   checkOutLocation?: CheckLocation | null;
+  checkInPhoto?: CheckPhoto | null;
+  checkOutPhoto?: CheckPhoto | null;
   /** "HH:mm", their own hours; both absent when they keep the office hours. */
   workStart?: string | null;
   workEnd?: string | null;

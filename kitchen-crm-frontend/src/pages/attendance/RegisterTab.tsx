@@ -6,7 +6,7 @@
  * as paid (LV) while the month's paid leave days last and as loss of pay (LOP) after; the totals
  * carry the paid leave left and the loss of pay days the salary goes by. A day checked in outside
  * the office or without a location carries a mark, and the day shows where, with the place in
- * words once the server has looked it up. A cell opens the day; with attendance.correct its times
+ * words once the server has looked it up, and the photos taken. A cell opens the day; with attendance.correct its times
  * can be set or cleared there, with a reason the register keeps.
  *
  * On a phone the grid scrolls sideways while the names stay put.
@@ -57,6 +57,7 @@ import type { AttendanceDay, RegisterStaff } from '@/features/attendance/types';
 import { FIELD, MonthSwitcher, Panel } from '@/features/attendance/components/MonthSwitcher';
 import { StatusLegend, StatusPill } from '@/features/attendance/components/StatusPill';
 import { PlaceAttribution, PlaceBadge } from '@/features/attendance/components/PlaceBadge';
+import { PhotoThumb } from '@/features/attendance/components/PhotoThumb';
 import { TimeInput12 } from '@/features/attendance/components/TimeInput12';
 import { anyAddress, fmtDistance, issueText, placeFlag } from '@/features/attendance/location';
 
@@ -386,6 +387,20 @@ function DayDialog({
                 ))}
               </div>
               {ON_LEAVE.has(day.status ?? '') && <div className="text-[12px] text-text-500">{leaveDayText(day.status)}</div>}
+              {(day.checkInPhoto || day.checkOutPhoto) && (
+                <div className="flex items-start gap-x-4 gap-y-2 flex-wrap text-[12px] text-text-500">
+                  {day.checkInPhoto && (
+                    <span className="inline-flex items-start gap-1.5">
+                      In <PhotoThumb photo={day.checkInPhoto} title={`${staff.name} · In ${fmtClock(day.checkInAt)}`} size={96} />
+                    </span>
+                  )}
+                  {day.checkOutPhoto && (
+                    <span className="inline-flex items-start gap-1.5">
+                      Out <PhotoThumb photo={day.checkOutPhoto} title={`${staff.name} · Out ${fmtClock(day.checkOutAt)}`} size={96} />
+                    </span>
+                  )}
+                </div>
+              )}
               {(day.checkInLocation || day.checkOutLocation) && (
                 // Top-aligned: with the place in words a badge is two lines, and "In" belongs beside the first.
                 <div className="flex items-start gap-x-3 gap-y-1.5 flex-wrap text-[12px] text-text-500">

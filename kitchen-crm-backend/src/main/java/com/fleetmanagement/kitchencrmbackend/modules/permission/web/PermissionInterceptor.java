@@ -234,6 +234,8 @@ public class PermissionInterceptor implements HandlerInterceptor {
             new Rule(READ, "/api/v1/attendance/me/month", Permission.ATTENDANCE_MARK),
             new Rule(Set.of("POST"), "/api/v1/attendance/check-in", Permission.ATTENDANCE_MARK),
             new Rule(Set.of("POST"), "/api/v1/attendance/check-out", Permission.ATTENDANCE_MARK),
+            // One's own photo or, with the register, anyone's: checked in AttendancePhotos.
+            new Rule(READ, "/api/v1/attendance/photos/*", null),
             new Rule(READ, "/api/v1/attendance/today", Permission.ATTENDANCE_REGISTER),
             new Rule(READ, "/api/v1/attendance/register", Permission.ATTENDANCE_REGISTER),
             new Rule(READ, "/api/v1/attendance/register/export", Permission.ATTENDANCE_REGISTER),

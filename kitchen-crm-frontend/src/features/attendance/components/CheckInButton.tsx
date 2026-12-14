@@ -6,9 +6,12 @@
  * wrong clock cannot move anyone's day. The state is re-read every five minutes and when the
  * window gets focus back, so a phone left open overnight shows the new day.
  *
- * Before checking in or out the phone is asked where it is. When it will not say, the person is
- * asked to turn on GPS and allow it for the site, with Try again; they can still go on without
- * it, and the server marks the day "no location". The location never stops a check-in.
+ * Before checking in or out a photo is taken with the front camera (PhotoCapture), of everyone,
+ * remote or not. A camera that will not open does not stop a check-in: it is marked "no photo".
+ *
+ * Then the phone is asked where it is. When it will not say, the person is asked to turn on GPS
+ * and allow it for the site, with Try again; they can still go on without it, and the server marks
+ * the day "no location". The location never stops a check-in.
  */
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
@@ -23,8 +26,10 @@ import { ROUTES } from '@/routes/routes.config';
 import { errorText, useCheckInMutation, useCheckOutMutation, useGetMyTodayQuery } from '../attendanceAPI';
 import { checkButtonState, fmtClock, fmtHours, stColours } from '../attendanceRules';
 import { fixIssue, fixUnanswered, getPhoneLocation, placeToast, type PhoneIssue } from '../location';
+import type { Shot } from '../camera';
 import type { CheckBody } from '../types';
 import { LocationPrompt } from './LocationPrompt';
+import { PhotoCapture } from './PhotoCapture';
 
 const FIVE_MINUTES = 5 * 60 * 1000;
 
@@ -41,10 +46,18 @@ export const CheckInButton: React.FC = () => {
   const [checkOut, { isLoading: checkingOut }] = useCheckOutMutation();
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [note, setNote] = useState('');
+  /** The photo is being taken, for a check-in or a check-out. */
+  const [camera, setCamera] = useState<'in' | 'out' | null>(null);
   /** Asking the phone where it is, for a check-in or a check-out. */
   const [locating, setLocating] = useState<'in' | 'out' | null>(null);
   /** The phone gave no location: the "turn on GPS" question is open. */
-  const [prompt, setPrompt] = useState<{ action: 'in' | 'out'; issue: PhoneIssue; unanswered: boolean } | null>(null);
+  const [prompt, setPrompt] = useState<{
+    action: 'in' | 'out';
+    /** The photo already taken, sent whichever way the location question ends. */
+    shot: Shot;
+    issue: PhoneIssue;
+    unanswered: boolean;
+  } | null>(null);
 
   // Hidden only while there is no answer at all: a background refetch that fails keeps the last
   // answer (and the button) on screen rather than making it vanish on a flaky connection.
@@ -52,7 +65,7 @@ export const CheckInButton: React.FC = () => {
   const state = checkButtonState(today);
   if (state.kind === 'none') {return null;}
 
-  /** Sends the check-in or check-out with where the phone was, or why it could not say. */
+  /** Sends the check-in or check-out with the photo and where the phone was, or why there is none. */
   const send = async (action: 'in' | 'out', where: CheckBody) => {
     if (action === 'in') {
       try {
@@ -78,7 +91,7 @@ export const CheckInButton: React.FC = () => {
    * Asks the phone first; without an answer, asks the person to turn GPS on. Someone who works
    * remotely is not asked: their check-ins are "Remote" wherever they are.
    */
-  const locateThen = async (action: 'in' | 'out') => {
+  const locateThen = async (action: 'in' | 'out', shot: Shot) => {
     setLocating(action);
     if (today.remote) {
       // The flag may have been turned off since the screen last asked: ask again before skipping GPS.
@@ -92,7 +105,7 @@ export const CheckInButton: React.FC = () => {
       }
       if (stillRemote) {
         setLocating(null);
-        await send(action, {});
+        await send(action, shot);
         return;
       }
     }
@@ -101,26 +114,32 @@ export const CheckInButton: React.FC = () => {
     const issue = fixIssue(fix);
     if (issue === null && 'latitude' in fix) {
       setPrompt(null);
-      await send(action, { latitude: fix.latitude, longitude: fix.longitude, accuracy: fix.accuracy });
+      await send(action, { ...shot, latitude: fix.latitude, longitude: fix.longitude, accuracy: fix.accuracy });
       return;
     }
-    setPrompt({ action, issue: issue ?? 'UNAVAILABLE', unanswered: fixUnanswered(fix) });
+    setPrompt({ action, shot, issue: issue ?? 'UNAVAILABLE', unanswered: fixUnanswered(fix) });
   };
 
-  const doCheckIn = () => locateThen('in');
+  const doCheckIn = () => setCamera('in');
 
   const doCheckOut = () => {
     setConfirmOpen(false);
-    void locateThen('out');
+    setCamera('out');
+  };
+
+  const photoDone = (shot: Shot) => {
+    if (!camera) {return;}
+    setCamera(null);
+    void locateThen(camera, shot);
   };
 
   const skipLocation = async () => {
     if (!prompt) {return;}
-    await send(prompt.action, { locationIssue: prompt.issue });
+    await send(prompt.action, { ...prompt.shot, locationIssue: prompt.issue });
     setPrompt(null);
   };
 
-  const busy = locating !== null || checkingIn || checkingOut;
+  const busy = camera !== null || locating !== null || checkingIn || checkingOut;
 
   const base =
     'inline-flex items-center gap-1.5 h-[34px] px-2 sm:px-3 rounded-[10px] text-[12.5px] font-semibold whitespace-nowrap transition-colors disabled:opacity-60';
@@ -187,9 +206,11 @@ export const CheckInButton: React.FC = () => {
               ? `You checked out at ${fmtClock(today.checkOutAt)}. Check out again now? The later time counts.`
               : `Checked in at ${fmtClock(today.checkInAt)}. Check out now? The time is taken from the office clock.`}
           </p>
-          {!today.remote && (
-            <p className="text-[12px] text-text-500 mb-3">Your phone's location is taken with the check-out.</p>
-          )}
+          <p className="text-[12px] text-text-500 mb-3">
+            {today.remote
+              ? 'A photo is taken with the check-out.'
+              : "A photo and your phone's location are taken with the check-out."}
+          </p>
           <TextArea
             label="Note (optional)"
             rows={2}
@@ -208,6 +229,7 @@ export const CheckInButton: React.FC = () => {
           </Button>
         </ModalFooter>
       </Modal>
+      {camera && <PhotoCapture action={camera} onDone={photoDone} onClose={() => setCamera(null)} />}
       {prompt && (
         <LocationPrompt
           issue={prompt.issue}
@@ -215,7 +237,7 @@ export const CheckInButton: React.FC = () => {
           action={prompt.action}
           retrying={locating !== null}
           sending={prompt.action === 'in' ? checkingIn : checkingOut}
-          onRetry={() => void locateThen(prompt.action)}
+          onRetry={() => void locateThen(prompt.action, prompt.shot)}
           onSkip={() => void skipLocation()}
           onClose={() => setPrompt(null)}
         />

@@ -1,8 +1,10 @@
 package com.fleetmanagement.kitchencrmbackend.modules.attendance.repository;
 
 import com.fleetmanagement.kitchencrmbackend.modules.attendance.entity.AttendanceRecord;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -18,6 +20,14 @@ import java.util.Optional;
 public interface AttendanceRecordRepository extends JpaRepository<AttendanceRecord, Long> {
 
     Optional<AttendanceRecord> findByUserIdAndWorkDate(Long userId, LocalDate workDate);
+
+    @Query("SELECT r.id FROM AttendanceRecord r WHERE r.userId = :userId AND r.workDate = :date")
+    Long findIdOf(@Param("userId") Long userId, @Param("date") LocalDate date);
+
+    /** The record as it is now, held until the transaction ends (see AttendanceService.held). */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT r FROM AttendanceRecord r WHERE r.id = :id")
+    Optional<AttendanceRecord> findHeldById(@Param("id") Long id);
 
     /** Everyone's days in a range (a month of the register, or today's board). */
     List<AttendanceRecord> findByWorkDateBetween(LocalDate from, LocalDate to);

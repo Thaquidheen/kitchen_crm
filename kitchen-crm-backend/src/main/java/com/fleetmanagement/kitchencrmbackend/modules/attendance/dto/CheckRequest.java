@@ -5,8 +5,9 @@ import lombok.NoArgsConstructor;
 import lombok.Setter;
 
 /**
- * POST /api/v1/attendance/check-in and /check-out. The body may be left out. The location is never
- * required: without one, locationIssue says why (see LocationRules); either way the check-in counts.
+ * POST /api/v1/attendance/check-in and /check-out. The body may be left out. The location and
+ * the photo are never required: without one, locationIssue or photoIssue says why (see LocationRules
+ * and PhotoRules); either way the check-in counts.
  */
 @Getter
 @Setter
@@ -21,4 +22,8 @@ public class CheckRequest {
     private Double accuracy;
     /** When there is no position: DENIED, UNAVAILABLE, TIMEOUT or UNSUPPORTED. */
     private String locationIssue;
+    /** The photo taken with the phone's camera: a JPEG in base64 (see PhotoRules). Not required either. */
+    private String photo;
+    /** When there is no photo: DENIED, UNAVAILABLE, TIMEOUT or UNSUPPORTED. */
+    private String photoIssue;
 }
