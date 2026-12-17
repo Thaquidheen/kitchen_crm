@@ -40,6 +40,58 @@ public final class CustomerSpecifications {
             "referralDesignation", "referralFirm", "referralEmail"
     };
 
+    /** The project-type filters the screens send. */
+    public enum ProjectTypeFilter {
+        /** Has a kitchen (alone or with wardrobes). */
+        KITCHEN,
+        /** Has wardrobes (alone or with a kitchen). */
+        WARDROBE,
+        /** Has both. */
+        BOTH,
+        /** No project type set (a row from before V172 or from a jar before it). */
+        NONE
+    }
+
+    /**
+     * The filter for a word from the screens; null (no filter) for nothing or a word that is not
+     * one, so a typo in the address bar widens the list rather than emptying it.
+     */
+    public static ProjectTypeFilter projectTypeFilter(String word) {
+        if (!StringUtils.hasText(word)) {
+            return null;
+        }
+        try {
+            return ProjectTypeFilter.valueOf(word.trim().toUpperCase(java.util.Locale.ROOT));
+        } catch (IllegalArgumentException e) {
+            return null;
+        }
+    }
+
+    /** Only customers matching the project-type filter; everything when there is none. */
+    public static Specification<Customer> hasProjectType(ProjectTypeFilter filter) {
+        return (root, query, cb) -> {
+            Predicate p = projectTypePredicate(root, cb, filter);
+            return p == null ? cb.conjunction() : p;
+        };
+    }
+
+    private static Predicate projectTypePredicate(Root<Customer> root, jakarta.persistence.criteria.CriteriaBuilder cb,
+                                                  ProjectTypeFilter filter) {
+        if (filter == null) {
+            return null;
+        }
+        // The column is written by ProjectTypes.format only ("KITCHEN", "WARDROBE", "KITCHEN,WARDROBE"),
+        // so a LIKE on the name is exact.
+        jakarta.persistence.criteria.Expression<String> column = root.get("projectTypes");
+        return switch (filter) {
+            case KITCHEN -> cb.like(column, "%" + Customer.ProjectType.KITCHEN.name() + "%");
+            case WARDROBE -> cb.like(column, "%" + Customer.ProjectType.WARDROBE.name() + "%");
+            case BOTH -> cb.and(cb.like(column, "%" + Customer.ProjectType.KITCHEN.name() + "%"),
+                    cb.like(column, "%" + Customer.ProjectType.WARDROBE.name() + "%"));
+            case NONE -> cb.or(cb.isNull(column), cb.equal(column, ""));
+        };
+    }
+
     public static Specification<Customer> withFilters(
             String search,
             String name,
@@ -48,6 +100,7 @@ public final class CustomerSpecifications {
             Customer.LeadSourceType leadSourceType,
             String address,
             String kitchenTypes,
+            String projectType,
             LocalDateTime createdFrom,
             LocalDateTime createdTo) {
 
@@ -119,6 +172,10 @@ public final class CustomerSpecifications {
             if (StringUtils.hasText(kitchenTypes)) {
                 predicates.add(cb.like(cb.lower(root.<String>get("kitchenTypes")),
                         "%" + kitchenTypes.trim().toLowerCase() + "%"));
+            }
+            Predicate byProjectType = projectTypePredicate(root, cb, projectTypeFilter(projectType));
+            if (byProjectType != null) {
+                predicates.add(byProjectType);
             }
             if (createdFrom != null) {
                 predicates.add(cb.greaterThanOrEqualTo(root.<LocalDateTime>get("createdAt"), createdFrom));

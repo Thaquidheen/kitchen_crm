@@ -56,6 +56,7 @@ public class CustomerController {
         dto.setHighlighted(full.getHighlighted());
         dto.setPlace(full.getPlace());
         dto.setKitchenTypes(full.getKitchenTypes());
+        dto.setProjectTypes(full.getProjectTypes());
         dto.setStatus(full.getStatus());
         dto.setCreatedAt(full.getCreatedAt());
         dto.setUpdatedAt(full.getUpdatedAt());
@@ -100,6 +101,7 @@ public class CustomerController {
             @RequestParam(required = false) Customer.LeadSourceType leadSourceType,
             @RequestParam(required = false) String address,
             @RequestParam(required = false) String kitchenTypes,
+            @RequestParam(required = false) String projectType,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate createdFrom,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate createdTo,
             @RequestParam(defaultValue = "0") int page,
@@ -124,10 +126,10 @@ public class CustomerController {
         // confirmed by trying it.
         ApiResponse<Page<CustomerDto>> response = seesDetails
                 ? customerService.getAllCustomers(
-                        search, name, email, status, leadSourceType, address, kitchenTypes,
+                        search, name, email, status, leadSourceType, address, kitchenTypes, projectType,
                         createdFromDt, createdToDt, starredOnly, pageable)
                 : customerService.getAllCustomers(
-                        null, name != null ? name : search, null, status, null, null, null,
+                        null, name != null ? name : search, null, status, null, null, null, projectType,
                         createdFromDt, createdToDt, starredOnly, pageable);
         if (!seesDetails && response.getData() != null) {
             response.setData(response.getData().map(CustomerController::nameOnly));
@@ -138,8 +140,9 @@ public class CustomerController {
     }
 
     @GetMapping("/statistics")
-    public ResponseEntity<ApiResponse<Map<String, Long>>> getCustomerStatistics() {
-        return ResponseEntity.ok(customerService.getCustomerStatistics());
+    public ResponseEntity<ApiResponse<Map<String, Long>>> getCustomerStatistics(
+            @RequestParam(required = false) String projectType) {
+        return ResponseEntity.ok(customerService.getCustomerStatistics(projectType));
     }
 
     @GetMapping("/{id}")

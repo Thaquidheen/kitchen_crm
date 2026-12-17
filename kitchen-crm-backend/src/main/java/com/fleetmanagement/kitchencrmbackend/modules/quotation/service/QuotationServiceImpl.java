@@ -1,5 +1,6 @@
 package com.fleetmanagement.kitchencrmbackend.modules.quotation.service;
 
+import com.fleetmanagement.kitchencrmbackend.modules.customer.entity.ProjectTypes;
 import com.fleetmanagement.kitchencrmbackend.modules.quotation.margincode.MarginCodeService;
 import com.fleetmanagement.kitchencrmbackend.modules.product.entity.Accessory;
 import com.fleetmanagement.kitchencrmbackend.modules.product.entity.CabinetType;
@@ -939,6 +940,7 @@ public class QuotationServiceImpl implements QuotationService {
             dto.setName(f.getName());
             dto.setCustomerId(f.getCustomer().getId());
             dto.setCustomerName(f.getCustomer().getName());
+            dto.setCustomerProjectTypes(ProjectTypes.list(f.getCustomer().getProjectTypes()));
             List<Quotation> versions = byFolder.getOrDefault(f.getId(), List.of());
             dto.setVersionCount(versions.size());
             versions.stream()
@@ -1617,6 +1619,7 @@ public class QuotationServiceImpl implements QuotationService {
                 quotation.getId(),
                 quotation.getQuotationNumber(),
                 quotation.getCustomer().getName(),
+                ProjectTypes.list(quotation.getCustomer().getProjectTypes()),
                 quotation.getProjectName(),
                 quotation.getTotalAmount(),
                 quotation.getStatus(),

@@ -21,6 +21,7 @@ export interface ProductionInstallation {
   id: number;
   customerId: number;
   customerName?: string;
+  customerProjectTypes?: string[] | null;
 
   // Production Phase
   epdReceived?: boolean;
@@ -117,6 +118,7 @@ export interface ProductionFilters {
   projectManager?: string;
   teamLead?: string;
   customerName?: string;
+  customerProjectTypes?: string[] | null;
   page?: number;
   size?: number;
   sortBy?: string;
@@ -318,6 +320,7 @@ export interface ProductionIssue {
   productionInstallationId: number;
   customerId: number;
   customerName?: string;
+  customerProjectTypes?: string[] | null;
   title: string;
   description?: string;
   category: IssueCategory;

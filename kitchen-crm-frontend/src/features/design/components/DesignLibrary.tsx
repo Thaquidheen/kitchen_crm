@@ -9,6 +9,7 @@
  *
  * The table scrolls inside its card with the header pinned: the page itself stays one screen tall.
  */
+import { ProjectTypeTags } from '@/features/customers/components/ProjectTypeTags';
 import React, { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { RotateCcw, Upload } from 'lucide-react';
@@ -49,6 +50,7 @@ interface Row {
   key: string;
   customerId: number;
   customerName: string;
+  customerProjectTypes?: string[] | null;
   customerPlace?: string | null;
   customerStatus?: string | null;
   design: DesignJob | null;
@@ -101,6 +103,7 @@ export const DesignLibrary: React.FC<Props> = ({ onOpen, otherFinished, canRedes
         key: `c${r.customerId}`,
         customerId: r.customerId,
         customerName: r.customerName,
+        customerProjectTypes: r.customerProjectTypes,
         customerPlace: r.customerPlace,
         customerStatus: r.customerStatus,
         design: r.design,
@@ -113,6 +116,7 @@ export const DesignLibrary: React.FC<Props> = ({ onOpen, otherFinished, canRedes
         key: `j${j.id}`,
         customerId: j.customerId,
         customerName: j.customerName,
+        customerProjectTypes: j.customerProjectTypes,
         customerPlace: j.customerPlace,
         customerStatus: j.customerStatus,
         design: j,
@@ -267,6 +271,7 @@ export const DesignLibrary: React.FC<Props> = ({ onOpen, otherFinished, canRedes
                       >
                         {r.customerName}
                       </Link>
+                      <ProjectTypeTags types={r.customerProjectTypes} className="mt-0.5" />
                       {r.customerPlace && <div className="text-[11.5px] text-text-500 truncate">{r.customerPlace}</div>}
                     </td>
                     <td className={td}>

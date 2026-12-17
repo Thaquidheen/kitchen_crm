@@ -8,6 +8,7 @@
  * Admin staff only get the parts their permissions allow: the customers to assign with "Give out
  * quotations", dragging the order with "Change given work" (the server refuses the rest).
  */
+import { ProjectTypeTags } from '@/features/customers/components/ProjectTypeTags';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { CheckCircle2, FileText, GripVertical, Plus, UserPlus } from 'lucide-react';
@@ -83,6 +84,7 @@ const JobRowView: React.FC<
         <div className="flex items-center gap-2">
           {position !== undefined && <span className="text-[11px] font-bold text-text-500 tabular-nums w-5 shrink-0">#{position}</span>}
           <span className="text-[13px] font-semibold text-text-900 truncate">{job.customerName}</span>
+          <ProjectTypeTags types={job.customerProjectTypes} />
           {fresh && (
             <span
               className="shrink-0 text-[10px] font-bold uppercase tracking-wide px-1.5 py-[1px] rounded-full"
@@ -155,7 +157,10 @@ const ToAssignRow: React.FC<{ customer: UnassignedQuotationCustomer; onAssign: (
   return (
     <div className="flex items-center gap-2 pl-2.5 pr-1.5 py-1.5 rounded-[11px] border border-background-600 bg-background-900">
       <div className="min-w-0 flex-1">
-        <div className="text-[13px] font-semibold text-text-900 truncate">{c.customerName}</div>
+        <div className="flex items-center gap-2 min-w-0">
+          <span className="text-[13px] font-semibold text-text-900 truncate">{c.customerName}</span>
+          <ProjectTypeTags types={c.customerProjectTypes} />
+        </div>
         {detail && (
           <div className="text-[11.5px] text-text-500 truncate" title={detail}>
             {detail}

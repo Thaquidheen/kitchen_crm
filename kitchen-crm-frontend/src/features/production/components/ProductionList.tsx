@@ -3,6 +3,7 @@
  * Displays list of production installations with filtering and actions
  */
 
+import { ProjectTypeTags } from '@/features/customers/components/ProjectTypeTags';
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Table } from '@/components/ui/Table';
@@ -40,7 +41,10 @@ export function ProductionList({ customerId, showFilters = true }: ProductionLis
       header: 'Customer',
       cell: ({ row }: { row: any }) => (
         <div>
-          <p className="font-medium text-white-900">{row.original.customerName || `Customer #${row.original.customerId}`}</p>
+          <p className="font-medium text-white-900 flex items-center gap-2 flex-wrap">
+            <span>{row.original.customerName || `Customer #${row.original.customerId}`}</span>
+            <ProjectTypeTags types={row.original.customerProjectTypes} />
+          </p>
           {row.original.customerId && (
             <p className="text-xs text-white-600">ID: {row.original.customerId}</p>
           )}

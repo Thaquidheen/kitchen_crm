@@ -1,5 +1,7 @@
 package com.fleetmanagement.kitchencrmbackend.modules.customer.dto;
 
+import java.util.List;
+import com.fleetmanagement.kitchencrmbackend.modules.customer.entity.Customer;
 import com.fleetmanagement.kitchencrmbackend.modules.customer.entity.ProductionInstallation;
 import jakarta.validation.constraints.NotNull;
 import lombok.AllArgsConstructor;
@@ -21,6 +23,8 @@ public class ProductionInstallationDto {
     @NotNull(message = "Customer ID is required")
     private Long customerId;
     private String customerName;
+    /** The customer's project types (Kitchen, Wardrobe), shown as tags next to the name. */
+    private List<Customer.ProjectType> customerProjectTypes;
 
     // Production Phase
     private Boolean epdReceived;

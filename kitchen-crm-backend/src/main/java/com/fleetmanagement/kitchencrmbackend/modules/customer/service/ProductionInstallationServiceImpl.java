@@ -1,5 +1,6 @@
 package com.fleetmanagement.kitchencrmbackend.modules.customer.service;
 
+import com.fleetmanagement.kitchencrmbackend.modules.customer.entity.ProjectTypes;
 import com.fleetmanagement.kitchencrmbackend.modules.customer.dto.*;
 import com.fleetmanagement.kitchencrmbackend.modules.customer.entity.Customer;
 import com.fleetmanagement.kitchencrmbackend.modules.customer.entity.CustomerReminder;
@@ -748,6 +749,7 @@ public class ProductionInstallationServiceImpl implements ProductionInstallation
         dto.setId(installation.getId());
         dto.setCustomerId(installation.getCustomer().getId());
         dto.setCustomerName(installation.getCustomer().getName());
+        dto.setCustomerProjectTypes(ProjectTypes.list(installation.getCustomer().getProjectTypes()));
         // Production Phase
         dto.setEpdReceived(installation.getEpdReceived());
         dto.setEpdReceivedDate(installation.getEpdReceivedDate());

@@ -22,6 +22,8 @@ export interface QuotationJob {
   id: number;
   customerId: number;
   customerName: string;
+  /** The customer's project types (KITCHEN, WARDROBE), shown as tags next to the name. */
+  customerProjectTypes?: string[] | null;
   customerPlace?: string | null;
   customerStatus?: string | null;
   assigneeId: number;
@@ -68,6 +70,8 @@ export interface QuotationAssignee {
 export interface UnassignedQuotationCustomer {
   customerId: number;
   customerName: string;
+  /** The customer's project types (KITCHEN, WARDROBE), shown as tags next to the name. */
+  customerProjectTypes?: string[] | null;
   customerPlace?: string | null;
   /** Quotations the customer already has; cancelled ones are not counted. */
   quotationCount?: number | null;

@@ -27,6 +27,8 @@ public class CustomerCreateDto {
 
     private String address;
     private String kitchenTypes;
+    /** Kitchen, Wardrobe or both. Required when adding; when saving, null leaves it as it is. */
+    private List<Customer.ProjectType> projectTypes;
 
     // Sales-tracker fields
     private String sqft;

@@ -8,6 +8,7 @@
  * Admin staff (coordinator): see the design and its files, add or remove plan documents, and —
  * while the designer has not handed it in — upload the design or bring in the finished one.
  */
+import { ProjectTypeTags } from '@/features/customers/components/ProjectTypeTags';
 import React, { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { CheckCircle2, Paperclip, Pencil, Play, RotateCcw, Upload, X } from 'lucide-react';
@@ -362,6 +363,7 @@ export const DesignJobDrawer: React.FC<Props> = ({ jobId, viewer, onClose }) => 
                 </Link>
               </div>
               <div className="text-[12.5px] text-text-600">
+                <ProjectTypeTags types={job.customerProjectTypes} className="mr-2 align-middle" />
                 Designer: <span className="font-semibold text-text-900">{job.designerName ?? 'Not assigned'}</span>
                 {job.assignedAt ? ` · assigned ${fmtReminderDateTime(job.assignedAt)}` : ''}
                 {job.completedAt ? ` · completed ${fmtReminderDateTime(job.completedAt)}` : ''}

@@ -37,6 +37,14 @@ public class Customer extends Auditable {
     @Column(name = "kitchen_types")
     private String kitchenTypes;
 
+    /**
+     * What the customer is having made: "KITCHEN", "WARDROBE" or "KITCHEN,WARDROBE" (see
+     * {@link ProjectTypes}). Chosen when the customer is added, shown as a tag wherever the customer
+     * appears. Null only on a row written by a jar from before V172.
+     */
+    @Column(name = "project_types", length = 64)
+    private String projectTypes;
+
     // Sales-tracker fields (Excel: SQFT / PLACE / CONTACTING PERSON AND DESIGNATION / FOLLOW UP NOTES)
     @Column(name = "sqft")
     private String sqft;
@@ -139,6 +147,11 @@ public class Customer extends Auditable {
 
     public void clearProjectNetwork() {
         this.projectNetwork.clear();
+    }
+
+    /** What is being made for the customer. The order here is the order the tags are shown in. */
+    public enum ProjectType {
+        KITCHEN, WARDROBE
     }
 
     public enum CustomerStatus {

@@ -1,5 +1,6 @@
 package com.fleetmanagement.kitchencrmbackend.modules.quotationwork.dto;
 
+import com.fleetmanagement.kitchencrmbackend.modules.customer.entity.Customer;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
@@ -16,6 +17,8 @@ public class QuotationJobDto {
     private Long id;
     private Long customerId;
     private String customerName;
+    /** The customer's project types (Kitchen, Wardrobe), shown as tags next to the name. */
+    private List<Customer.ProjectType> customerProjectTypes;
     private String customerPlace;
     private String customerStatus;
     private Long assigneeId;

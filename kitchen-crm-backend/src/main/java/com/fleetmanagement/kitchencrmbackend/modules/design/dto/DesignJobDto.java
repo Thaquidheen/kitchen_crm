@@ -1,5 +1,6 @@
 package com.fleetmanagement.kitchencrmbackend.modules.design.dto;
 
+import com.fleetmanagement.kitchencrmbackend.modules.customer.entity.Customer;
 import com.fleetmanagement.kitchencrmbackend.modules.customer.dto.DesignPhaseFileDto;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -16,6 +17,8 @@ public class DesignJobDto {
     private Long id;
     private Long customerId;
     private String customerName;
+    /** The customer's project types (Kitchen, Wardrobe), shown as tags next to the name. */
+    private List<Customer.ProjectType> customerProjectTypes;
     private String customerPlace;
     /** The customer's pipeline stage (CustomerStatus name). */
     private String customerStatus;

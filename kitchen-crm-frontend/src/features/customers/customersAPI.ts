@@ -16,6 +16,7 @@ import type {
   CustomerUpdate,
   PipelineDto,
   WorkflowHistoryDto,
+  ProjectTypeFilter,
 } from './types';
 
 /** A quotation that follows its customer's stage, as the status window names it. */
@@ -253,8 +254,12 @@ export const customersAPI = baseApi.injectEndpoints({
     }),
 
     // Statistics
-    getCustomerStatistics: builder.query<CustomerStatistics, void>({
-      query: () => API_ENDPOINTS.CUSTOMERS.STATISTICS,
+    // Counts per stage; with a project-type filter word, only the customers it matches.
+    getCustomerStatistics: builder.query<CustomerStatistics, ProjectTypeFilter | void>({
+      query: (projectType) => ({
+        url: API_ENDPOINTS.CUSTOMERS.STATISTICS,
+        params: projectType ? { projectType } : {},
+      }),
       transformResponse: (response: ApiResponse<CustomerStatistics>) => response.data as CustomerStatistics,
       providesTags: [{ type: 'Customers', id: 'STATS' }],
     }),

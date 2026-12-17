@@ -54,6 +54,11 @@ export type LeadSourceType =
   | 'MANUAL_REFERRAL'
   | 'CONSULTED';
 
+/** What is being made for the customer. */
+export type ProjectType = 'KITCHEN' | 'WARDROBE';
+/** The list filter: has a kitchen / has wardrobes (alone or with the other), both, or nothing set. */
+export type ProjectTypeFilter = 'KITCHEN' | 'WARDROBE' | 'BOTH' | 'NONE';
+
 export interface Customer {
   id: number;
   name: string;
@@ -61,6 +66,8 @@ export interface Customer {
   contact?: string;
   address?: string;
   kitchenTypes?: string;
+  /** Kitchen, Wardrobe or both; empty on a customer added before project types. */
+  projectTypes?: ProjectType[];
   // Sales-tracker fields
   sqft?: string;
   place?: string;
@@ -96,6 +103,8 @@ export interface CustomerCreate {
   contact?: string;
   address?: string;
   kitchenTypes?: string;
+  /** Required: at least one. */
+  projectTypes: ProjectType[];
   // Sales-tracker fields
   sqft?: string;
   place?: string;
@@ -131,6 +140,7 @@ export interface CustomerListParams {
   leadSourceType?: LeadSourceType;
   address?: string;
   kitchenTypes?: string;
+  projectType?: ProjectTypeFilter;
   createdFrom?: string; // YYYY-MM-DD
   createdTo?: string;   // YYYY-MM-DD
   /** Only starred customers. */

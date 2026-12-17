@@ -3,6 +3,7 @@
  * Multi-step quotation builder with customer selection and product selection
  */
 
+import { suggestedKitchenNames } from '@/features/customers/projectType';
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useNavigate, useBlocker, useSearchParams } from 'react-router-dom';
 import { useSelector } from 'react-redux';
@@ -1203,18 +1204,9 @@ export function QuotationBuilderPage() {
   const handleCustomerSelect = (customerId: number) => {
     setFormData({ ...formData, customerId });
 
-    // Extract kitchen types from the selected customer
+    // The kitchen sections to suggest: the customer's kitchen types, and Wardrobe for a wardrobe customer.
     const customer = customersData?.content?.find((c) => c.id === customerId);
-    if (customer?.kitchenTypes) {
-      // Parse comma-separated kitchen types
-      const types = customer.kitchenTypes
-        .split(',')
-        .map((t) => t.trim())
-        .filter(Boolean);
-      setCustomerKitchenTypes(types);
-    } else {
-      setCustomerKitchenTypes([]);
-    }
+    setCustomerKitchenTypes(suggestedKitchenNames(customer?.kitchenTypes, customer?.projectTypes));
   };
 
   // Opened from the quotation work board (/quotations/new?customerId=…): start with that customer

@@ -14,7 +14,7 @@ public interface CustomerService {
     ApiResponse<Page<CustomerDto>> getAllCustomers(String search, String name, String email,
                                                    Customer.CustomerStatus status,
                                                    Customer.LeadSourceType leadSourceType,
-                                                   String address, String kitchenTypes,
+                                                   String address, String kitchenTypes, String projectType,
                                                    LocalDateTime createdFrom, LocalDateTime createdTo,
                                                    boolean starredOnly, Pageable pageable);
 
@@ -24,7 +24,7 @@ public interface CustomerService {
     ApiResponse<Page<CustomerDto>> getAllCustomers(String search, String name, String email,
                                                    Customer.CustomerStatus status,
                                                    Customer.LeadSourceType leadSourceType,
-                                                   String address, String kitchenTypes,
+                                                   String address, String kitchenTypes, String projectType,
                                                    LocalDateTime createdFrom, LocalDateTime createdTo,
                                                    Pageable pageable);
     ApiResponse<CustomerDto> getCustomerById(Long id);
@@ -56,5 +56,6 @@ public interface CustomerService {
     ApiResponse<String> updateCustomerStatus(Long id, Customer.CustomerStatus newStatus, String changedBy, String reason,
                                              Long designerId, java.time.LocalDate designDueDate, String designPriority,
                                              Long changedByUserId, boolean changedByAdmin, Long approveQuotationId);
-    ApiResponse<Map<String, Long>> getCustomerStatistics();
+    /** How many customers in each stage; only those matching the project-type filter word when one is given. */
+    ApiResponse<Map<String, Long>> getCustomerStatistics(String projectType);
 }

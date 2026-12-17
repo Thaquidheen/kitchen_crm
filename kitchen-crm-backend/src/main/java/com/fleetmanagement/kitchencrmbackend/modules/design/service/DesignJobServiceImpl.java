@@ -1,5 +1,6 @@
 package com.fleetmanagement.kitchencrmbackend.modules.design.service;
 
+import com.fleetmanagement.kitchencrmbackend.modules.customer.entity.ProjectTypes;
 import com.fleetmanagement.kitchencrmbackend.common.dto.ApiResponse;
 import com.fleetmanagement.kitchencrmbackend.modules.auth.entity.User;
 import com.fleetmanagement.kitchencrmbackend.modules.auth.repository.UserRepository;
@@ -219,6 +220,7 @@ public class DesignJobServiceImpl implements DesignJobService {
             Map<String, Object> row = new LinkedHashMap<>();
             row.put("customerId", c.getId());
             row.put("customerName", c.getName());
+            row.put("customerProjectTypes", ProjectTypes.list(c.getProjectTypes()));
             row.put("customerPlace", c.getPlace());
             rows.add(row);
         }
@@ -249,6 +251,7 @@ public class DesignJobServiceImpl implements DesignJobService {
                     DesignLibraryRowDto row = new DesignLibraryRowDto();
                     row.setCustomerId(c.getId());
                     row.setCustomerName(c.getName());
+                    row.setCustomerProjectTypes(ProjectTypes.list(c.getProjectTypes()));
                     row.setCustomerPlace(c.getPlace());
                     row.setCustomerStatus(c.getStatus() != null ? c.getStatus().name() : null);
                     row.setDesign(dtoByCustomer.get(c.getId()));
@@ -1490,6 +1493,7 @@ public class DesignJobServiceImpl implements DesignJobService {
         if (d.getCustomer() != null) {
             dto.setCustomerId(d.getCustomer().getId());
             dto.setCustomerName(d.getCustomer().getName());
+            dto.setCustomerProjectTypes(ProjectTypes.list(d.getCustomer().getProjectTypes()));
             dto.setCustomerPlace(d.getCustomer().getPlace());
             dto.setCustomerStatus(d.getCustomer().getStatus() != null ? d.getCustomer().getStatus().name() : null);
         }
