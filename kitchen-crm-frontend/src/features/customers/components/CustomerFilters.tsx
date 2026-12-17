@@ -3,7 +3,7 @@
  * Search and filter controls for customers list
  */
 
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
@@ -29,6 +29,11 @@ export function CustomerFilters({
 }: CustomerFiltersProps) {
   const [localFilters, setLocalFilters] = useState<CustomerListParams>(filters);
   const [isExpanded, setIsExpanded] = useState(hideSearch);
+  // The stage and project-type chips above the table change the filters from outside this
+  // panel: follow them, or Apply would send the panel's old copy back and undo the chip.
+  useEffect(() => {
+    setLocalFilters(filters);
+  }, [filters]);
 
   const handleApply = () => {
     onFiltersChange({ ...localFilters, page: 0 }); // Reset to first page when filtering

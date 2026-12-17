@@ -179,12 +179,11 @@ public class CustomerServiceImpl implements CustomerService {
         }
 
         // Null = the form did not send it (an older screen, or a save that only touches something
-        // else): the types stay. A list must name at least one.
-        if (customerDto.getProjectTypes() != null) {
-            if (!ProjectTypes.anyChosen(customerDto.getProjectTypes())) {
-                return ApiResponse.error(ProjectTypes.REQUIRED);
-            }
-            existingCustomer.setProjectTypes(ProjectTypes.format(customerDto.getProjectTypes()));
+        // else): the types stay. A list must name at least one. Checked here, written only after
+        // the project network below has been accepted: the entity is managed, so anything set on
+        // it before an error answer would still be flushed with the transaction.
+        if (customerDto.getProjectTypes() != null && !ProjectTypes.anyChosen(customerDto.getProjectTypes())) {
+            return ApiResponse.error(ProjectTypes.REQUIRED);
         }
 
         existingCustomer.setName(customerDto.getName());
@@ -220,6 +219,9 @@ public class CustomerServiceImpl implements CustomerService {
             } catch (ProjectNetworkException e) {
                 return ApiResponse.error(e.getMessage());
             }
+        }
+        if (customerDto.getProjectTypes() != null) {
+            existingCustomer.setProjectTypes(ProjectTypes.format(customerDto.getProjectTypes()));
         }
 
         Customer updatedCustomer = customerRepository.save(existingCustomer);
