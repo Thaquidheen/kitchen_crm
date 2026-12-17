@@ -118,7 +118,6 @@ export interface ProductionFilters {
   projectManager?: string;
   teamLead?: string;
   customerName?: string;
-  customerProjectTypes?: string[] | null;
   page?: number;
   size?: number;
   sortBy?: string;
