@@ -25,6 +25,7 @@ import { useGetStaffQuery } from '@/features/staff/staffAPI';
 import { useIsSuperAdmin } from '@/features/auth/useIsSuperAdmin';
 import { usePermissions } from '@/features/permissions/usePermissions';
 import { NoAccess } from '@/features/permissions/NoAccess';
+import { ProjectTypeTags } from '@/features/customers/components/ProjectTypeTags';
 
 type Bucket = 'all' | 'not_started' | 's1' | 's2' | 's3' | 'inprog' | 'completed';
 
@@ -409,8 +410,11 @@ export function ProductionPage() {
                             {initialsOf(r.customerName)}
                           </div>
                           <div className="min-w-0">
-                            <div className="text-[13.5px] font-semibold text-text-900 whitespace-nowrap overflow-hidden text-ellipsis">
-                              {r.customerName || `Customer #${r.customerId}`}
+                            <div className="flex items-center gap-1.5 min-w-0">
+                              <span className="text-[13.5px] font-semibold text-text-900 whitespace-nowrap overflow-hidden text-ellipsis">
+                                {r.customerName || `Customer #${r.customerId}`}
+                              </span>
+                              <ProjectTypeTags types={r.customerProjectTypes} />
                             </div>
                             <div className="text-[11.5px] text-text-500">Job #{r.id}</div>
                           </div>

@@ -4,6 +4,7 @@
  * List view: the classic flat table of every quotation.
  */
 
+import { ProjectTypeTags } from '@/features/customers/components/ProjectTypeTags';
 import { Fragment, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Card } from '@/components/ui/Card';
@@ -585,6 +586,7 @@ export function QuotationList({ filters, onFiltersChange, onResetFilters }: Quot
                             {initialsOf(q.customerName)}
                           </div>
                           <span className="text-text-900 whitespace-nowrap overflow-hidden text-ellipsis">{q.customerName}</span>
+                          <ProjectTypeTags types={q.customerProjectTypes} />
                         </div>
                       </td>
                       <td className="px-2 sm:px-4 py-3 sm:py-4 text-text-900 font-semibold text-xs sm:text-sm text-right tabular-nums whitespace-nowrap">

@@ -30,6 +30,8 @@ public class CustomerDto {
 
     private String address;
     private String kitchenTypes;
+    /** Kitchen, Wardrobe or both. Required when adding; when saving, null leaves it as it is. */
+    private List<Customer.ProjectType> projectTypes;
     private Customer.CustomerStatus status;
     /** Starred: a priority customer, kept at the top of the list. */
     private Boolean highlighted;

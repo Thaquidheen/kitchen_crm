@@ -45,7 +45,7 @@ export const CustomerFormModal: React.FC<CustomerFormModalProps> = ({
               {isEdit ? 'Edit Customer' : 'New Customer'}
             </h2>
             <p className="text-[12.5px] text-text-600 mt-1 mb-0">
-              Only name and phone are required — the rest can be filled later.
+              Name, phone and project type are required — the rest can be filled later.
             </p>
           </div>
           <button

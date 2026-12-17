@@ -1,5 +1,7 @@
 package com.fleetmanagement.kitchencrmbackend.modules.quotation.dto;
 
+import java.util.List;
+import com.fleetmanagement.kitchencrmbackend.modules.customer.entity.Customer;
 import com.fleetmanagement.kitchencrmbackend.modules.quotation.entity.Quotation;
 import lombok.AllArgsConstructor;
 import lombok.Getter;
@@ -18,6 +20,8 @@ public class QuotationFolderSummaryDto {
     private String name;
     private Long customerId;
     private String customerName;
+    /** The customer's project types (Kitchen, Wardrobe), shown as tags next to the name. */
+    private List<Customer.ProjectType> customerProjectTypes;
     private Integer versionCount;
     // Latest (highest) version in the folder
     private Long latestQuotationId;

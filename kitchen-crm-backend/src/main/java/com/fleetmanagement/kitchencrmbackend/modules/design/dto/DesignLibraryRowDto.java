@@ -1,5 +1,7 @@
 package com.fleetmanagement.kitchencrmbackend.modules.design.dto;
 
+import java.util.List;
+import com.fleetmanagement.kitchencrmbackend.modules.customer.entity.Customer;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
@@ -11,6 +13,8 @@ import lombok.Setter;
 public class DesignLibraryRowDto {
     private Long customerId;
     private String customerName;
+    /** The customer's project types (Kitchen, Wardrobe), shown as tags next to the name. */
+    private List<Customer.ProjectType> customerProjectTypes;
     private String customerPlace;
     /** CustomerStatus name. */
     private String customerStatus;

@@ -1,5 +1,6 @@
 package com.fleetmanagement.kitchencrmbackend.modules.quotationwork.service;
 
+import com.fleetmanagement.kitchencrmbackend.modules.customer.entity.ProjectTypes;
 import com.fleetmanagement.kitchencrmbackend.common.dto.ApiResponse;
 import com.fleetmanagement.kitchencrmbackend.modules.auth.entity.Role;
 import com.fleetmanagement.kitchencrmbackend.modules.auth.entity.User;
@@ -153,6 +154,7 @@ public class QuotationWorkServiceImpl implements QuotationWorkService {
             Map<String, Object> row = new LinkedHashMap<>();
             row.put("customerId", c.getId());
             row.put("customerName", c.getName());
+            row.put("customerProjectTypes", ProjectTypes.list(c.getProjectTypes()));
             row.put("customerPlace", c.getPlace());
             // No amounts here either: how many, and where the newest one stands.
             row.put("quotationCount", statuses.size());
@@ -624,6 +626,7 @@ public class QuotationWorkServiceImpl implements QuotationWorkService {
             dto.setId(j.getId());
             dto.setCustomerId(c.getId());
             dto.setCustomerName(c.getName());
+            dto.setCustomerProjectTypes(ProjectTypes.list(c.getProjectTypes()));
             dto.setCustomerPlace(c.getPlace());
             dto.setCustomerStatus(c.getStatus() == null ? null : c.getStatus().name());
             dto.setAssigneeId(j.getAssigneeUserId());

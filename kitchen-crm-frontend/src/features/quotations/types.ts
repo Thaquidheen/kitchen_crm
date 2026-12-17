@@ -178,6 +178,7 @@ export interface Quotation extends MarginCodeFields {
   id?: number;
   customerId: number;
   customerName?: string;
+  customerProjectTypes?: string[] | null;
   quotationNumber?: string;
   projectName?: string;
   
@@ -282,6 +283,8 @@ export interface QuotationSummary {
   id: number;
   quotationNumber: string;
   customerName: string;
+  /** The customer's project types (KITCHEN, WARDROBE), shown as tags next to the name. */
+  customerProjectTypes?: string[] | null;
   projectName?: string;
   totalAmount: number;
   status: QuotationStatus;
@@ -308,6 +311,8 @@ export interface QuotationFolderSummary {
   name: string;
   customerId: number;
   customerName: string;
+  /** The customer's project types (KITCHEN, WARDROBE), shown as tags next to the name. */
+  customerProjectTypes?: string[] | null;
   versionCount: number;
   latestQuotationId?: number;
   latestQuotationNumber?: string;
@@ -378,6 +383,7 @@ export interface QuotationFilters {
   customerId?: number;
   status?: QuotationStatus;
   customerName?: string;
+  customerProjectTypes?: string[] | null;
   fromDate?: string;
   toDate?: string;
   page?: number;

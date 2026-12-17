@@ -3,14 +3,15 @@
  * Search and filter controls for customers list
  */
 
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 import { Select } from '@/components/ui/Select';
 import { Search, Filter, X } from 'lucide-react';
-import type { CustomerListParams, CustomerStatus, LeadSourceType } from '../types';
+import type { CustomerListParams, CustomerStatus, LeadSourceType, ProjectTypeFilter } from '../types';
 import { SELECTABLE_LEAD_SOURCES } from '../leadSource';
+import { PROJECT_TYPE_FILTERS } from '../projectType';
 
 interface CustomerFiltersProps {
   filters: CustomerListParams;
@@ -28,6 +29,11 @@ export function CustomerFilters({
 }: CustomerFiltersProps) {
   const [localFilters, setLocalFilters] = useState<CustomerListParams>(filters);
   const [isExpanded, setIsExpanded] = useState(hideSearch);
+  // The stage and project-type chips above the table change the filters from outside this
+  // panel: follow them, or Apply would send the panel's old copy back and undo the chip.
+  useEffect(() => {
+    setLocalFilters(filters);
+  }, [filters]);
 
   const handleApply = () => {
     onFiltersChange({ ...localFilters, page: 0 }); // Reset to first page when filtering
@@ -40,7 +46,7 @@ export function CustomerFilters({
 
   // Filter keys that count as "active" (excludes pagination/sort).
   const FILTER_KEYS: (keyof CustomerListParams)[] = [
-    'search', 'name', 'email', 'status', 'leadSourceType', 'address', 'kitchenTypes', 'createdFrom', 'createdTo',
+    'search', 'name', 'email', 'status', 'leadSourceType', 'address', 'kitchenTypes', 'projectType', 'createdFrom', 'createdTo',
   ];
   const activeFilterCount = FILTER_KEYS.filter((k) => filters[k]).length;
   const hasActiveFilters = activeFilterCount > 0;
@@ -171,6 +177,30 @@ export function CustomerFilters({
                 >
                   <option value="">All Lead Sources</option>
                   {SELECTABLE_LEAD_SOURCES.map((option) => (
+                    <option key={option.value} value={option.value}>
+                      {option.label}
+                    </option>
+                  ))}
+                </Select>
+              </div>
+
+              {/* Project Type Filter */}
+              <div>
+                <label className="block text-sm font-semibold text-text-700 mb-2">
+                  Project Type
+                </label>
+                <Select
+                  value={localFilters.projectType || ''}
+                  onChange={(e) =>
+                    setLocalFilters({
+                      ...localFilters,
+                      projectType: e.target.value ? (e.target.value as ProjectTypeFilter) : undefined,
+                    })
+                  }
+                  className="h-11 sm:h-12"
+                >
+                  <option value="">All Project Types</option>
+                  {PROJECT_TYPE_FILTERS.map((option) => (
                     <option key={option.value} value={option.value}>
                       {option.label}
                     </option>

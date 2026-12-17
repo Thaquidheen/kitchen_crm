@@ -5,6 +5,7 @@
  * (Details card | stat cards + Follow-ups + Reminders).
  */
 
+import { ProjectTypeTags } from '@/features/customers/components/ProjectTypeTags';
 import React, { useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import {
@@ -179,6 +180,7 @@ const CustomerDetailPage: React.FC = () => {
     { icon: <Phone size={15} />, label: 'Phone', value: customer.contact || '—' },
     { icon: <Mail size={15} />, label: 'Email', value: customer.email || '—' },
     { icon: <MapPin size={15} />, label: 'Address', value: customer.address || '—' },
+    { icon: <LayoutGrid size={15} />, label: 'Project type', value: <ProjectTypeTags types={customer.projectTypes} size="sm" showEmpty /> },
     { icon: <LayoutGrid size={15} />, label: 'Kitchen types', value: customer.kitchenTypes || '—' },
     { icon: <Target size={15} />, label: 'Lead source', value: leadSourceLabel(customerLeadSource(customer)) },
     { icon: <Users size={15} />, label: 'Project network', value: <ProjectNetworkChips customer={customer} /> },
@@ -206,6 +208,7 @@ const CustomerDetailPage: React.FC = () => {
               {customer.name}
             </h1>
             <CustomerStarButton id={customer.id} highlighted={customer.highlighted} size={16} className="w-8 h-8" />
+            <ProjectTypeTags types={customer.projectTypes} size="sm" showEmpty />
             <span
               className="inline-flex items-center gap-1.5 px-2.5 py-[3px] rounded-full text-xs font-semibold"
               style={{ background: `var(--st-${pill.st}-bg)`, color: `var(--st-${pill.st}-fg)` }}

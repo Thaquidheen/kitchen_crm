@@ -22,7 +22,8 @@ import { usePermissions } from '@/features/permissions/usePermissions';
 import { NoAccess } from '@/features/permissions/NoAccess';
 import { Plus, Download, Upload } from 'lucide-react';
 import toast from 'react-hot-toast';
-import type { CustomerListParams, CustomerStatus } from '@/features/customers/types';
+import type { CustomerListParams, CustomerStatus, ProjectTypeFilter } from '@/features/customers/types';
+import { PROJECT_TYPE_OPTIONS } from '@/features/customers/projectType';
 
 // Pipeline stages: enum value -> status-token key (--st-*-bg/fg) + label + stats key
 export const STAGE_META: Array<{
@@ -58,7 +59,9 @@ export function CustomersPage() {
   const [deleteCustomer] = useDeleteCustomerMutation();
   const changeStatus = useCustomerStatusChange();
   const { can, ready: permissionsReady } = usePermissions();
-  const { data: stats } = useGetCustomerStatisticsQuery();
+  // The stage counts follow the project-type choice, so "Follow Up 31" is the wardrobe count when
+  // Wardrobe is chosen.
+  const { data: stats } = useGetCustomerStatisticsQuery(filters.projectType);
   // The rows the list shows (same request, shared): a single ticked row's stage tells the status window what changes.
   const { data: pageData } = useGetCustomersPageQuery(filters);
 
@@ -134,6 +137,16 @@ export function CustomersPage() {
     setFilters((prev) => ({ ...prev, status, page: 0 }));
     setSelectedCustomers([]);
   };
+  // Kitchen / Wardrobe / everyone. "Both" and "Not set" are in More Filters; while one of those is
+  // on, none of these three is lit.
+  const setProjectType = (projectType?: ProjectTypeFilter) => {
+    setFilters((prev) => ({ ...prev, projectType, page: 0 }));
+    setSelectedCustomers([]);
+  };
+  const projectTypeChips: Array<{ value: ProjectTypeFilter | undefined; label: string }> = [
+    { value: undefined, label: 'All' },
+    ...PROJECT_TYPE_OPTIONS.map((o) => ({ value: o.value as ProjectTypeFilter, label: o.label })),
+  ];
 
   const segments = STAGE_META.map((m) => ({ ...m, count: (stats?.[m.statsKey] as number) ?? 0 })).filter(
     (m) => m.count > 0
@@ -194,6 +207,30 @@ export function CustomersPage() {
             </button>
           )}
         </div>
+      </div>
+
+      {/* Project type: Kitchen / Wardrobe */}
+      <div className="flex items-center gap-2 flex-wrap mb-2.5" role="group" aria-label="Project type">
+        <span className="text-[11px] font-semibold tracking-[0.07em] uppercase text-text-500 mr-0.5">Project type</span>
+        {projectTypeChips.map((c) => {
+          const active = (filters.projectType ?? undefined) === c.value;
+          return (
+            <button
+              key={c.label}
+              type="button"
+              aria-pressed={active}
+              onClick={() => setProjectType(c.value)}
+              className={`px-3 py-1.5 rounded-[9px] text-[12.5px] border transition-colors ${
+                active
+                  ? 'border-primary-600 text-primary-600 font-semibold'
+                  : 'border-background-600 bg-background-800 text-text-700 hover:border-background-500 hover:text-text-900 font-medium'
+              }`}
+              style={active ? { background: 'color-mix(in oklab, var(--color-primary-600) 16%, transparent)' } : undefined}
+            >
+              {c.label}
+            </button>
+          );
+        })}
       </div>
 
       {/* Pipeline stage chips */}

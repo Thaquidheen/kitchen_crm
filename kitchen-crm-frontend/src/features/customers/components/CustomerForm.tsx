@@ -5,6 +5,8 @@
  * Rendered inside CustomerFormModal's 580px panel; footer is sticky via the modal layout.
  */
 
+import type { ProjectType } from '../types';
+import { PROJECT_TYPE_OPTIONS, PROJECT_TYPE_REQUIRED, normalizeProjectTypes, toggleProjectType } from '../projectType';
 import React, { useEffect, useMemo, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { z } from 'zod';
@@ -57,7 +59,8 @@ const customerSchema = z.object({
 
 export type CustomerFormValues = z.infer<typeof customerSchema>;
 
-const KITCHEN_TYPE_OPTIONS = ['Modular', 'L-Shape', 'U-Shape', 'Island', 'Parallel', 'Wardrobe'];
+// "Wardrobe" used to be a kitchen type; it is the project type now (older customers keep theirs).
+const KITCHEN_TYPE_OPTIONS = ['Modular', 'L-Shape', 'U-Shape', 'Island', 'Parallel'];
 
 const STATUS_OPTIONS: Array<{ value: CustomerStatus; label: string }> = [
   { value: 'LEAD', label: 'Lead' },
@@ -106,6 +109,9 @@ export const CustomerForm: React.FC<CustomerFormProps> = ({
   const [createReminder] = useCreateReminderMutation();
 
   const [kitchenTypes, setKitchenTypes] = useState<string[]>([]);
+  // Required: Kitchen, Wardrobe or both. Held beside the form like kitchenTypes.
+  const [projectTypes, setProjectTypes] = useState<ProjectType[]>([]);
+  const [projectTypeError, setProjectTypeError] = useState('');
   const [projectNetwork, setProjectNetwork] = useState<ProjectNetworkRowDraft[]>([]);
   const [networkErrors, setNetworkErrors] = useState<Record<string, string>>({});
 
@@ -140,6 +146,7 @@ export const CustomerForm: React.FC<CustomerFormProps> = ({
   useEffect(() => {
     if (isEdit && existingCustomer) {
       reset(defaultValues, { keepDirty: false });
+      setProjectTypes(normalizeProjectTypes(existingCustomer.projectTypes));
       setKitchenTypes(
         (existingCustomer.kitchenTypes ?? '')
           .split(',')
@@ -194,6 +201,11 @@ export const CustomerForm: React.FC<CustomerFormProps> = ({
   const extraKitchenTypes = kitchenTypes.filter((t) => !KITCHEN_TYPE_OPTIONS.includes(t));
 
   const onSubmit = async (values: CustomerFormValues) => {
+    if (projectTypes.length === 0) {
+      setProjectTypeError(PROJECT_TYPE_REQUIRED);
+      toast.error(PROJECT_TYPE_REQUIRED);
+      return;
+    }
     const pnErrors = validateNetwork(projectNetwork);
     if (Object.keys(pnErrors).length) {
       setNetworkErrors(pnErrors);
@@ -212,6 +224,7 @@ export const CustomerForm: React.FC<CustomerFormProps> = ({
         place: values.place || undefined,
         sqft: values.sqft || undefined,
         kitchenTypes: kitchenTypes.length ? kitchenTypes.join(', ') : undefined,
+        projectTypes,
         followUpNotes: values.followUpNotes || undefined,
         status: values.status,
         leadSourceType: values.leadSourceType ?? 'NONE',
@@ -295,6 +308,45 @@ export const CustomerForm: React.FC<CustomerFormProps> = ({
         <section>
           <div className={sectionLabelCls}>Project</div>
           <div className="space-y-3.5">
+            <div>
+              <label className={labelCls}>
+                Project type <span className="text-error">*</span>
+              </label>
+              <div className="flex flex-wrap gap-1.5" role="group" aria-label="Project type">
+                {PROJECT_TYPE_OPTIONS.map((o) => {
+                  const on = projectTypes.includes(o.value);
+                  return (
+                    <button
+                      key={o.value}
+                      type="button"
+                      aria-pressed={on}
+                      disabled={disabled}
+                      onClick={() => {
+                        setProjectTypes((prev) => toggleProjectType(prev, o.value));
+                        setProjectTypeError('');
+                      }}
+                      className={`px-3 py-1.5 rounded-[9px] text-[12.5px] border transition-colors ${
+                        on
+                          ? 'border-primary-600 text-primary-600 font-semibold'
+                          : 'border-background-600 bg-background-900 text-text-700 hover:border-background-500 hover:text-text-900 font-medium'
+                      }`}
+                      style={
+                        on
+                          ? { background: 'color-mix(in oklab, var(--color-primary-600) 14%, transparent)' }
+                          : undefined
+                      }
+                    >
+                      {o.label}
+                    </button>
+                  );
+                })}
+              </div>
+              {projectTypeError ? (
+                <p className="text-error text-xs mt-1">{projectTypeError}</p>
+              ) : (
+                <p className="text-[11.5px] text-text-500 mt-1">Kitchen, Wardrobe or both: shown as a tag wherever the customer appears.</p>
+              )}
+            </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
               <div>
                 <label className={labelCls}>Place</label>

@@ -12,6 +12,7 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import com.fleetmanagement.kitchencrmbackend.modules.customer.entity.ProjectTypes;
 import org.springframework.util.StringUtils;
 
 import java.time.LocalDateTime;
@@ -53,10 +54,10 @@ public class CustomerServiceImpl implements CustomerService {
     public ApiResponse<Page<CustomerDto>> getAllCustomers(String search, String name, String email,
                                                           Customer.CustomerStatus status,
                                                           Customer.LeadSourceType leadSourceType,
-                                                          String address, String kitchenTypes,
+                                                          String address, String kitchenTypes, String projectType,
                                                           LocalDateTime createdFrom, LocalDateTime createdTo,
                                                           Pageable pageable) {
-        return getAllCustomers(search, name, email, status, leadSourceType, address, kitchenTypes,
+        return getAllCustomers(search, name, email, status, leadSourceType, address, kitchenTypes, projectType,
                 createdFrom, createdTo, false, pageable);
     }
 
@@ -64,11 +65,12 @@ public class CustomerServiceImpl implements CustomerService {
     public ApiResponse<Page<CustomerDto>> getAllCustomers(String search, String name, String email,
                                                           Customer.CustomerStatus status,
                                                           Customer.LeadSourceType leadSourceType,
-                                                          String address, String kitchenTypes,
+                                                          String address, String kitchenTypes, String projectType,
                                                           LocalDateTime createdFrom, LocalDateTime createdTo,
                                                           boolean starredOnly, Pageable pageable) {
         Specification<Customer> spec = CustomerSpecifications.withFilters(
-                search, name, email, status, leadSourceType, address, kitchenTypes, createdFrom, createdTo);
+                search, name, email, status, leadSourceType, address, kitchenTypes, projectType,
+                createdFrom, createdTo);
         if (starredOnly) {
             spec = spec.and((root, query, cb) -> cb.isTrue(root.get("highlighted")));
         }
@@ -105,6 +107,9 @@ public class CustomerServiceImpl implements CustomerService {
         if (customerCreateDto.getEmail() != null &&
                 customerRepository.existsByEmail(customerCreateDto.getEmail())) {
             return ApiResponse.error("Email already exists");
+        }
+        if (!ProjectTypes.anyChosen(customerCreateDto.getProjectTypes())) {
+            return ApiResponse.error(ProjectTypes.REQUIRED);
         }
         // Quotation Stage needs the customer's design, and a customer that does not exist yet has
         // none: it is reached from the customer's page, where the design PDF is uploaded.
@@ -173,6 +178,14 @@ public class CustomerServiceImpl implements CustomerService {
             return ApiResponse.error("Email already exists");
         }
 
+        // Null = the form did not send it (an older screen, or a save that only touches something
+        // else): the types stay. A list must name at least one. Checked here, written only after
+        // the project network below has been accepted: the entity is managed, so anything set on
+        // it before an error answer would still be flushed with the transaction.
+        if (customerDto.getProjectTypes() != null && !ProjectTypes.anyChosen(customerDto.getProjectTypes())) {
+            return ApiResponse.error(ProjectTypes.REQUIRED);
+        }
+
         existingCustomer.setName(customerDto.getName());
         existingCustomer.setContact(customerDto.getContact());
         existingCustomer.setEmail(customerDto.getEmail());
@@ -206,6 +219,9 @@ public class CustomerServiceImpl implements CustomerService {
             } catch (ProjectNetworkException e) {
                 return ApiResponse.error(e.getMessage());
             }
+        }
+        if (customerDto.getProjectTypes() != null) {
+            existingCustomer.setProjectTypes(ProjectTypes.format(customerDto.getProjectTypes()));
         }
 
         Customer updatedCustomer = customerRepository.save(existingCustomer);
@@ -364,15 +380,21 @@ public class CustomerServiceImpl implements CustomerService {
     }
 
     @Override
-    public ApiResponse<Map<String, Long>> getCustomerStatistics() {
+    public ApiResponse<Map<String, Long>> getCustomerStatistics(String projectType) {
         Map<String, Long> stats = new HashMap<>();
+        CustomerSpecifications.ProjectTypeFilter filter = CustomerSpecifications.projectTypeFilter(projectType);
 
         for (Customer.CustomerStatus status : Customer.CustomerStatus.values()) {
-            Long count = customerRepository.countByStatus(status);
+            Long count = filter == null
+                    ? customerRepository.countByStatus(status)
+                    : customerRepository.count(CustomerSpecifications.hasProjectType(filter)
+                            .and((root, query, cb) -> cb.equal(root.get("status"), status)));
             stats.put(status.name().toLowerCase(), count);
         }
 
-        stats.put("total", customerRepository.count());
+        stats.put("total", filter == null
+                ? customerRepository.count()
+                : customerRepository.count(CustomerSpecifications.hasProjectType(filter)));
 
         return ApiResponse.success(stats);
     }
@@ -386,6 +408,7 @@ public class CustomerServiceImpl implements CustomerService {
         dto.setEmail(customer.getEmail());
         dto.setAddress(customer.getAddress());
         dto.setKitchenTypes(customer.getKitchenTypes());
+        dto.setProjectTypes(ProjectTypes.list(customer.getProjectTypes()));
         dto.setSqft(customer.getSqft());
         dto.setPlace(customer.getPlace());
         dto.setContactPerson(customer.getContactPerson());
@@ -573,6 +596,7 @@ public class CustomerServiceImpl implements CustomerService {
         customer.setEmail(dto.getEmail());
         customer.setAddress(dto.getAddress());
         customer.setKitchenTypes(dto.getKitchenTypes());
+        customer.setProjectTypes(ProjectTypes.format(dto.getProjectTypes()));
         customer.setSqft(dto.getSqft());
         customer.setPlace(dto.getPlace());
         customer.setContactPerson(dto.getContactPerson());

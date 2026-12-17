@@ -5,6 +5,7 @@
  * Created column and a "Showing X of Y" footer with pagination.
  */
 
+import { ProjectTypeTags } from './ProjectTypeTags';
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Button } from '@/components/ui/Button';
@@ -456,6 +457,7 @@ export function CustomerList({
                         <div className="text-[13.5px] font-semibold text-text-900 whitespace-nowrap overflow-hidden text-ellipsis group-hover:text-primary-600 transition-colors">
                           {customer.name}
                         </div>
+                        <ProjectTypeTags types={customer.projectTypes} />
                       </button>
                     </td>
                     <td className="px-3 py-[13px] min-w-0">

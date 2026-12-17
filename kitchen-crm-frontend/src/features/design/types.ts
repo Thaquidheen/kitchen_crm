@@ -72,6 +72,8 @@ export interface DesignJob {
   id: number;
   customerId: number;
   customerName: string;
+  /** The customer's project types (KITCHEN, WARDROBE), shown as tags next to the name. */
+  customerProjectTypes?: string[] | null;
   customerPlace?: string | null;
   /** The customer's pipeline stage (CustomerStatus value). */
   customerStatus?: string | null;
@@ -121,6 +123,8 @@ export interface DesignJob {
 export interface DesignLibraryRow {
   customerId: number;
   customerName: string;
+  /** The customer's project types (KITCHEN, WARDROBE), shown as tags next to the name. */
+  customerProjectTypes?: string[] | null;
   customerPlace?: string | null;
   customerStatus: string;
   design: DesignJob | null;
@@ -155,6 +159,8 @@ export interface DesignMe {
 export interface UnassignedDesignCustomer {
   customerId: number;
   customerName: string;
+  /** The customer's project types (KITCHEN, WARDROBE), shown as tags next to the name. */
+  customerProjectTypes?: string[] | null;
   customerPlace?: string | null;
 }
 

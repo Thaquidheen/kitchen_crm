@@ -2,6 +2,7 @@ package com.fleetmanagement.kitchencrmbackend.modules.customer.entity;
 
 import com.fleetmanagement.kitchencrmbackend.modules.architect.entity.Architect;
 import com.fleetmanagement.kitchencrmbackend.shared.audit.Auditable;
+import com.fasterxml.jackson.annotation.JsonCreator;
 import jakarta.persistence.*;
 import lombok.AllArgsConstructor;
 import lombok.Getter;
@@ -11,6 +12,7 @@ import org.hibernate.annotations.BatchSize;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 
 @Entity
 @Table(name = "customers")
@@ -36,6 +38,14 @@ public class Customer extends Auditable {
 
     @Column(name = "kitchen_types")
     private String kitchenTypes;
+
+    /**
+     * What the customer is having made: "KITCHEN", "WARDROBE" or "KITCHEN,WARDROBE" (see
+     * {@link ProjectTypes}). Chosen when the customer is added, shown as a tag wherever the customer
+     * appears. Null only on a row written by a jar from before V172.
+     */
+    @Column(name = "project_types", length = 64)
+    private String projectTypes;
 
     // Sales-tracker fields (Excel: SQFT / PLACE / CONTACTING PERSON AND DESIGNATION / FOLLOW UP NOTES)
     @Column(name = "sqft")
@@ -139,6 +149,27 @@ public class Customer extends Auditable {
 
     public void clearProjectNetwork() {
         this.projectNetwork.clear();
+    }
+
+    /** What is being made for the customer. The order here is the order the tags are shown in. */
+    public enum ProjectType {
+        KITCHEN, WARDROBE;
+
+        /**
+         * How a word from the screens is read. A word that is no type becomes null, which the
+         * service then refuses with its reason, instead of the request failing to parse (a 500).
+         */
+        @JsonCreator
+        public static ProjectType fromWord(String word) {
+            if (word == null) {
+                return null;
+            }
+            try {
+                return valueOf(word.trim().toUpperCase(Locale.ROOT));
+            } catch (IllegalArgumentException e) {
+                return null;
+            }
+        }
     }
 
     public enum CustomerStatus {

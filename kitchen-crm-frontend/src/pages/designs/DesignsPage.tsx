@@ -84,6 +84,7 @@ import { DesignerPicker, type DesignAssignment } from '@/features/design/compone
 import { DesignLibrary } from '@/features/design/components/DesignLibrary';
 import { PlanDocumentsField } from '@/features/design/components/PlanDocumentsField';
 import { NoAccess } from '@/features/permissions/NoAccess';
+import { ProjectTypeTags } from '@/features/customers/components/ProjectTypeTags';
 import { usePermissions } from '@/features/permissions/usePermissions';
 import type { DesignJob, DesignPriority, DesignStatus, DesignerStatus, DesignerSummary, UnassignedDesignCustomer } from '@/features/design/types';
 
@@ -131,6 +132,7 @@ const JobRowView: React.FC<
             <span className="text-[11px] font-bold text-text-500 tabular-nums w-5 shrink-0">#{position}</span>
           )}
           <span className="text-[13px] font-semibold text-text-900 truncate">{job.customerName}</span>
+          <ProjectTypeTags types={job.customerProjectTypes} size="xs" />
           {isNew && (
             <span
               className="shrink-0 text-[10px] font-bold uppercase tracking-wide px-1.5 py-[1px] rounded-full"
@@ -806,7 +808,10 @@ const DesignsPage: React.FC = () => {
                           className="flex items-center gap-2 pl-2.5 pr-1.5 py-1.5 rounded-[11px] border border-background-600 bg-background-900"
                         >
                           <div className="min-w-0 flex-1">
-                            <div className="text-[13px] font-semibold text-text-900 truncate">{c.customerName}</div>
+                            <div className="flex items-center gap-1.5 min-w-0">
+                              <span className="text-[13px] font-semibold text-text-900 truncate">{c.customerName}</span>
+                              <ProjectTypeTags types={c.customerProjectTypes} size="xs" />
+                            </div>
                             {c.customerPlace && <div className="text-[11.5px] text-text-500 truncate">{c.customerPlace}</div>}
                           </div>
                           {isAdmin && (
