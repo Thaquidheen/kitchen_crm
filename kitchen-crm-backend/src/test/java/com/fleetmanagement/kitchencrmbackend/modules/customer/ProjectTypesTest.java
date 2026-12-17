@@ -43,6 +43,19 @@ class ProjectTypesTest {
     }
 
     @Test
+    void aWordFromTheScreensIsReadForgivingly() {
+        assertEquals(ProjectType.WARDROBE, ProjectType.fromWord(" wardrobe "));
+        assertEquals(ProjectType.KITCHEN, ProjectType.fromWord("KITCHEN"));
+        assertNull(ProjectType.fromWord("PANTRY"));
+        assertNull(ProjectType.fromWord(""));
+        assertNull(ProjectType.fromWord(null));
+        // ...and a list with only such words counts as nothing chosen, so it is refused with the reason.
+        java.util.List<ProjectType> unknown = new java.util.ArrayList<>();
+        unknown.add(ProjectType.fromWord("PANTRY"));
+        assertFalse(ProjectTypes.anyChosen(unknown));
+    }
+
+    @Test
     void roundTrip() {
         String column = ProjectTypes.format(List.of(ProjectType.KITCHEN, ProjectType.WARDROBE));
         assertEquals(List.of(ProjectType.KITCHEN, ProjectType.WARDROBE), ProjectTypes.list(column));
