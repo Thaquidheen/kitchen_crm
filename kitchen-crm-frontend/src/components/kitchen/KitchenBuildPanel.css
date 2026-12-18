@@ -93,7 +93,9 @@
   .kbp-grid {
     padding: 8px;
   }
+
 }
+
 
 /* ------------------------------------------------------------------ *
  * Kitchen image card — always light, 16:9, never cropped.
@@ -488,4 +490,20 @@
   grid-template-columns: auto 1fr;
   gap: 10px;
   align-items: baseline;
+}
+
+/* On a phone the card is too narrow for the pill, the button and the hint side by side: they
+   overlapped and hid "Preparing your kitchen". The pill moves to the top corner and the hint
+   goes; the nudging round button still says "scroll". A screen-width rule, not a container one:
+   the scrolling panel is not inside the kbp container. */
+@media (max-width: 639px) {
+  .kbp-pill {
+    top: 10px;
+    bottom: auto;
+    left: 10px;
+  }
+
+  .kbp-hint {
+    display: none;
+  }
 }

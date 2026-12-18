@@ -52,6 +52,9 @@ export default {
         error: 'var(--color-error)',
         // Legacy colors for backward compatibility
         black: {
+          // DEFAULT keeps plain `black` working (bg-black/50 backdrops): without it the shade
+          // scale replaced Tailwind's black and every dimmed overlay rendered see-through.
+          DEFAULT: '#000000',
           900: '#000000',
           800: '#0A0A0A',
           700: '#1A1A1A',

@@ -16,6 +16,7 @@ import {
   Settings,
   ChevronLeft,
   ChevronRight,
+  X,
   Store,
   Building2,
   IdCard,
@@ -54,6 +55,8 @@ export interface NavGroup {
 export interface SidebarProps {
   isCollapsed: boolean;
   onToggle: () => void;
+  /** Phone width: the menu is a drawer over the page, always with its labels. */
+  isMobile?: boolean;
   isMobileOpen?: boolean;
   onMobileClose?: () => void;
 }
@@ -120,7 +123,7 @@ const navGroups: NavGroup[] = [
   },
 ];
 
-export const Sidebar = ({ isCollapsed, onToggle, isMobileOpen = false, onMobileClose }: SidebarProps) => {
+export const Sidebar = ({ isCollapsed, onToggle, isMobile = false, isMobileOpen = false, onMobileClose }: SidebarProps) => {
   const location = useLocation();
   const currentUser = useAppSelector((state) => state.auth.user);
   const isSuperAdmin = currentUser?.role === 'ROLE_SUPER_ADMIN';
@@ -142,8 +145,15 @@ export const Sidebar = ({ isCollapsed, onToggle, isMobileOpen = false, onMobileC
       }
     };
 
+    const handleKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        onMobileClose?.();
+      }
+    };
+
     if (isMobileOpen) {
       document.addEventListener('mousedown', handleClickOutside);
+      document.addEventListener('keydown', handleKey);
       document.body.style.overflow = 'hidden';
     } else {
       document.body.style.overflow = '';
@@ -151,6 +161,7 @@ export const Sidebar = ({ isCollapsed, onToggle, isMobileOpen = false, onMobileC
 
     return () => {
       document.removeEventListener('mousedown', handleClickOutside);
+      document.removeEventListener('keydown', handleKey);
       document.body.style.overflow = '';
     };
   }, [isMobileOpen, onMobileClose]);
@@ -169,11 +180,13 @@ export const Sidebar = ({ isCollapsed, onToggle, isMobileOpen = false, onMobileC
       {/* Sidebar */}
       <div
         className={clsx(
-          'sidebar-container h-screen bg-background-800 border-r border-background-600 transition-all duration-200 flex flex-col z-50',
+          'sidebar-container h-[100dvh] bg-background-800 border-r border-background-600 transition-all duration-200 flex flex-col z-50 shrink-0',
           'fixed md:relative inset-y-0 left-0',
-          isMobileOpen ? 'translate-x-0' : '-translate-x-full md:translate-x-0',
-          isCollapsed ? 'w-16' : 'w-[238px]'
+          isMobileOpen ? 'translate-x-0 shadow-2xl' : '-translate-x-full md:translate-x-0',
+          isMobile ? 'w-[264px] max-w-[85vw]' : isCollapsed ? 'w-16' : 'w-[238px]'
         )}
+        aria-hidden={isMobile && !isMobileOpen ? true : undefined}
+        inert={isMobile && !isMobileOpen ? true : undefined}
       >
         {/* Brand */}
         <div
@@ -193,14 +206,16 @@ export const Sidebar = ({ isCollapsed, onToggle, isMobileOpen = false, onMobileC
             )}
           />
           <button
-            onClick={onToggle}
-            title={isCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+            onClick={isMobile ? onMobileClose : onToggle}
+            title={isMobile ? 'Close menu' : isCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+            aria-label={isMobile ? 'Close menu' : isCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
             className={clsx(
-              'w-[26px] h-[26px] rounded-lg flex items-center justify-center text-text-500 hover:text-text-900 hover:bg-background-600 transition-colors shrink-0',
+              'rounded-lg flex items-center justify-center text-text-500 hover:text-text-900 hover:bg-background-600 transition-colors shrink-0',
+              isMobile ? 'w-9 h-9' : 'w-[26px] h-[26px]',
               !isCollapsed && 'ml-auto'
             )}
           >
-            {isCollapsed ? <ChevronRight size={15} /> : <ChevronLeft size={15} />}
+            {isMobile ? <X size={18} /> : isCollapsed ? <ChevronRight size={15} /> : <ChevronLeft size={15} />}
           </button>
         </div>
 
@@ -236,7 +251,7 @@ export const Sidebar = ({ isCollapsed, onToggle, isMobileOpen = false, onMobileC
                       }}
                       className={clsx(
                         'flex items-center gap-2.5 rounded-[9px] text-[13.5px] whitespace-nowrap transition-colors sidebar-nav-item',
-                        isCollapsed ? 'justify-center py-2.5 px-0' : 'py-2 px-2.5',
+                        isCollapsed ? 'justify-center py-2.5 px-0' : isMobile ? 'py-2.5 px-2.5' : 'py-2 px-2.5',
                         active
                           ? 'font-semibold text-primary-600'
                           : 'font-medium text-text-700 hover:bg-background-700 hover:text-text-900'

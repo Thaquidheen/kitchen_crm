@@ -302,7 +302,7 @@ export function QuotationList({ filters, onFiltersChange, onResetFilters }: Quot
   return (
     <div className="bg-background-800 border border-background-600 rounded-[14px] overflow-hidden">
       {/* Toolbar: view toggle + search/filters, all inside the card like the customers table */}
-      <div className="flex items-start gap-2.5 px-3.5 py-3">
+      <div className="flex flex-wrap items-start gap-2.5 px-3.5 py-3">
         <div className="inline-flex shrink-0 rounded-[10px] border border-background-500 bg-background-800 overflow-hidden shadow-sm">
           <button
             onClick={() => switchView('folders')}
@@ -338,7 +338,7 @@ export function QuotationList({ filters, onFiltersChange, onResetFilters }: Quot
         {access.remove && <DeleteCancelledQuotations />}
       </div>
 
-      <div className="overflow-x-auto -mx-4 sm:mx-0">
+      <div className="overflow-x-auto">
         <div className="inline-block min-w-full align-middle">
           {viewMode === 'folders' ? (
             <table className="w-full">

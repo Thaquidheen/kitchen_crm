@@ -41,7 +41,7 @@ export function QuotationFilters({ filters, onFiltersChange, onReset }: Quotatio
     'inline-flex items-center gap-1.5 h-[34px] px-3 rounded-[10px] border border-background-500 bg-background-800 text-text-900 text-[12.5px] font-medium hover:bg-background-700 transition-colors';
 
   return (
-    <div className="flex-1 min-w-0">
+    <div className="flex-1 min-w-[min(100%,240px)]">
       <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
         <div className="relative flex-1 min-w-0 sm:max-w-[420px]">
           <Search size={15} className="absolute left-[11px] top-1/2 -translate-y-1/2 text-text-500 pointer-events-none" />
