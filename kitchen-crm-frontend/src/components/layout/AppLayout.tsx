@@ -72,6 +72,12 @@ export const AppLayout = ({ children, showFooter = false }: AppLayoutProps) => {
     return () => query.removeEventListener('change', onChange);
   }, []);
 
+  // A page change by any route (the back gesture, a link inside the page) closes the drawer, not
+  // only a tap on one of its own links.
+  useEffect(() => {
+    setIsMobileOpen(false);
+  }, [location.pathname]);
+
   const toggleSidebar = () => {
     if (isMobile) {
       setIsMobileOpen((open) => !open);
