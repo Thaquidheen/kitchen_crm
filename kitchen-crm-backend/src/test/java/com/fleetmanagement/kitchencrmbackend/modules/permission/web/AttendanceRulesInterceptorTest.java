@@ -29,6 +29,17 @@ class AttendanceRulesInterceptorTest {
     }
 
     @Test
+    void workSummaryOwnByCheckInEveryonesByTheRegister() {
+        assertEquals(Permission.ATTENDANCE_MARK, PermissionInterceptor.needed("GET", BASE + "/me/work-summary"));
+        assertEquals(Permission.ATTENDANCE_MARK, PermissionInterceptor.needed("PUT", BASE + "/me/work-summary"));
+        assertEquals(Permission.ATTENDANCE_REGISTER, PermissionInterceptor.needed("GET", BASE + "/work-summaries"));
+        // Anything else at these addresses falls to the closed last rule.
+        assertEquals(Permission.ATTENDANCE_REGISTER, PermissionInterceptor.needed("DELETE", BASE + "/me/work-summary"));
+        assertEquals(Permission.ATTENDANCE_REGISTER, PermissionInterceptor.needed("POST", BASE + "/work-summaries"));
+        assertEquals(Permission.ATTENDANCE_REGISTER, PermissionInterceptor.needed("GET", BASE + "/me/work-summary/5"));
+    }
+
+    @Test
     void aPhotoIsCheckedByWhoItIsOf() {
         // open here: one's own or, with the register, anyone's (AttendancePhotos decides)
         assertNull(PermissionInterceptor.needed("GET", BASE + "/photos/7"));

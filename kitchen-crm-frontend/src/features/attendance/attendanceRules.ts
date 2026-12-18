@@ -729,7 +729,7 @@ export const rulesProblem = (r: AttendanceRules): string | null => {
 
 /* ---------- Tabs of the page ---------- */
 
-export type AttendanceTab = 'mine' | 'today' | 'register' | 'leave' | 'settings';
+export type AttendanceTab = 'mine' | 'today' | 'work' | 'register' | 'leave' | 'settings';
 
 export interface AttendanceTabAccess {
   isSuperAdmin: boolean;
@@ -748,7 +748,7 @@ export const allowedAttendanceTabs = (a: AttendanceTabAccess): AttendanceTab[] =
   const tabs: AttendanceTab[] = [];
   // The administrator does not check in and is not in the register, so has no days of their own.
   if (!a.isSuperAdmin && (a.mark || a.leave)) {tabs.push('mine');}
-  if (a.isSuperAdmin || a.register) {tabs.push('today', 'register');}
+  if (a.isSuperAdmin || a.register) {tabs.push('today', 'work', 'register');}
   if (a.isSuperAdmin || a.approveLeave) {tabs.push('leave');}
   if (a.isSuperAdmin) {tabs.push('settings');}
   return tabs;
@@ -841,3 +841,25 @@ export const fromClock12 = ({ hour, minute, pm }: Clock12): string => {
   return `${String(h).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
 };
 
+/* ---------- The daily work summary ---------- */
+
+/** Characters as a person counts them (an emoji is one), the way the server counts the limit. */
+export const summaryLength = (text: string): number => Array.from(text).length;
+
+/** The text as the server keeps it: plain line breaks, no spaces at either end. */
+export const cleanSummary = (text: string): string => text.replace(/\r\n?/g, '\n').trim();
+
+/** "Today", "Yesterday" or "Tue 16 Dec 2026" for a summary's day, by the server's today. */
+export const summaryDayLabel = (date: string, today: string): string =>
+  date === today ? 'Today' : date === addDays(today, -1) ? 'Yesterday' : fmtDate(date);
+
+/**
+ * When a note was last saved: "5:42 PM" when that was on the note's own day, else with the day,
+ * "Fri 19 Dec 2026, 9:10 AM" (yesterday's note written the next morning). '' when never.
+ */
+export const summarySavedText = (date: string, updatedAt: string | null | undefined): string => {
+  if (!updatedAt) {return '';}
+  const day = updatedAt.slice(0, 10);
+  const clock = fmtClock(updatedAt);
+  return day === date ? clock : `${fmtDate(day)}, ${clock}`;
+};

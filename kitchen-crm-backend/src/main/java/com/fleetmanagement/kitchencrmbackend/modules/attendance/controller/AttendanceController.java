@@ -6,6 +6,7 @@ import com.fleetmanagement.kitchencrmbackend.modules.attendance.dto.AttendanceSe
 import com.fleetmanagement.kitchencrmbackend.modules.attendance.dto.AttendanceSettingsRequest;
 import com.fleetmanagement.kitchencrmbackend.modules.attendance.dto.CheckRequest;
 import com.fleetmanagement.kitchencrmbackend.modules.attendance.dto.CorrectionRequest;
+import com.fleetmanagement.kitchencrmbackend.modules.attendance.dto.DailyWorkDto;
 import com.fleetmanagement.kitchencrmbackend.modules.attendance.dto.HolidayRequest;
 import com.fleetmanagement.kitchencrmbackend.modules.attendance.dto.LeaveAskRequest;
 import com.fleetmanagement.kitchencrmbackend.modules.attendance.dto.LeaveDecisionRequest;
@@ -18,12 +19,15 @@ import com.fleetmanagement.kitchencrmbackend.modules.attendance.dto.StaffHoursDt
 import com.fleetmanagement.kitchencrmbackend.modules.attendance.dto.StaffHoursRequest;
 import com.fleetmanagement.kitchencrmbackend.modules.attendance.dto.StaffPickDto;
 import com.fleetmanagement.kitchencrmbackend.modules.attendance.dto.TodayBoardRowDto;
+import com.fleetmanagement.kitchencrmbackend.modules.attendance.dto.WorkSummaryDto;
+import com.fleetmanagement.kitchencrmbackend.modules.attendance.dto.WorkSummaryRequest;
 import com.fleetmanagement.kitchencrmbackend.modules.attendance.export.AttendanceRegisterExcel;
 import com.fleetmanagement.kitchencrmbackend.modules.attendance.service.AttendancePhotos;
 import com.fleetmanagement.kitchencrmbackend.modules.attendance.service.AttendanceService;
 import com.fleetmanagement.kitchencrmbackend.modules.attendance.service.AttendanceSettingsService;
 import com.fleetmanagement.kitchencrmbackend.modules.attendance.service.LeaveService;
 import com.fleetmanagement.kitchencrmbackend.modules.attendance.service.StaffHoursService;
+import com.fleetmanagement.kitchencrmbackend.modules.attendance.service.WorkSummaryService;
 import com.fleetmanagement.kitchencrmbackend.modules.permission.Permission;
 import com.fleetmanagement.kitchencrmbackend.modules.permission.service.PermissionService;
 import com.fleetmanagement.kitchencrmbackend.modules.permission.web.PermissionInterceptor;
@@ -64,6 +68,8 @@ public class AttendanceController {
     private AttendanceSettingsService settingsService;
     @Autowired
     private StaffHoursService staffHoursService;
+    @Autowired
+    private WorkSummaryService workSummaryService;
     @Autowired
     private AttendancePhotos photos;
     @Autowired
@@ -120,6 +126,25 @@ public class AttendanceController {
                 .cacheControl(CacheControl.noStore())
                 .header("X-Content-Type-Options", "nosniff")
                 .body(image);
+    }
+
+    // ---- the daily work summary: one's own (attendance.mark), everyone's for a day (attendance.register)
+
+    @GetMapping("/me/work-summary")
+    public ResponseEntity<ApiResponse<WorkSummaryDto>> myWorkSummary(@RequestParam(required = false) String date,
+                                                                     @AuthenticationPrincipal UserPrincipal user) {
+        return respond(workSummaryService.mine(user, date));
+    }
+
+    @PutMapping("/me/work-summary")
+    public ResponseEntity<ApiResponse<WorkSummaryDto>> saveMyWorkSummary(@RequestBody(required = false) WorkSummaryRequest body,
+                                                                         @AuthenticationPrincipal UserPrincipal user) {
+        return respond(workSummaryService.save(user, body));
+    }
+
+    @GetMapping("/work-summaries")
+    public ResponseEntity<ApiResponse<DailyWorkDto>> workSummaries(@RequestParam(required = false) String date) {
+        return respond(workSummaryService.day(date));
     }
 
     // ---- everyone (attendance.register, attendance.correct)

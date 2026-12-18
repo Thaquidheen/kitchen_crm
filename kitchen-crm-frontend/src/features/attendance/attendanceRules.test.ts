@@ -2,6 +2,10 @@ import { describe, expect, it } from 'vitest';
 import {
   addDays,
   allowedAttendanceTabs,
+  cleanSummary,
+  summaryDayLabel,
+  summaryLength,
+  summarySavedText,
   calendarWeeks,
   canCancelLeave,
   checkButtonState,
@@ -508,10 +512,11 @@ describe('attendance tabs', () => {
   });
 
   it('adds the board and register, and leave requests, as allowed', () => {
-    expect(allowedAttendanceTabs(staff({ register: true }))).toEqual(['mine', 'today', 'register']);
+    expect(allowedAttendanceTabs(staff({ register: true }))).toEqual(['mine', 'today', 'work', 'register']);
     expect(allowedAttendanceTabs(staff({ register: true, approveLeave: true }))).toEqual([
       'mine',
       'today',
+      'work',
       'register',
       'leave',
     ]);
@@ -520,7 +525,7 @@ describe('attendance tabs', () => {
   it('gives the administrator everything but "My attendance" (they do not check in)', () => {
     expect(
       allowedAttendanceTabs({ isSuperAdmin: true, mark: true, leave: true, register: true, approveLeave: true }),
-    ).toEqual(['today', 'register', 'leave', 'settings']);
+    ).toEqual(['today', 'work', 'register', 'leave', 'settings']);
   });
 
   it('opens the asked-for tab only when allowed', () => {
@@ -780,5 +785,33 @@ describe('rules of their own', () => {
     expect(ownRulesText({ remote: false, ownWeeklyOff: [], ownPaidLeaveDays: null })).toBe('No weekly off');
     expect(ownRulesText({})).toBe('');
     expect(ownRulesText({ workStart: null, workEnd: null, remote: null, ownWeeklyOff: null, ownPaidLeaveDays: undefined })).toBe('');
+  });
+});
+
+describe('daily work summary helpers', () => {
+  it('counts characters as people do', () => {
+    expect(summaryLength('')).toBe(0);
+    expect(summaryLength('Site visit')).toBe(10);
+    expect(summaryLength('\u{1F600}\u{1F600}')).toBe(2);
+    expect(summaryLength('\u0D15\u0D3E')).toBe(2);
+  });
+
+  it('cleans the text like the server', () => {
+    expect(cleanSummary('  Fixed hinge\r\nCalled vendor \n ')).toBe('Fixed hinge\nCalled vendor');
+    expect(cleanSummary('a\rb')).toBe('a\nb');
+    expect(cleanSummary('   ')).toBe('');
+  });
+
+  it('names the day by the server today', () => {
+    expect(summaryDayLabel('2026-12-18', '2026-12-18')).toBe('Today');
+    expect(summaryDayLabel('2026-12-17', '2026-12-18')).toBe('Yesterday');
+    expect(summaryDayLabel('2026-12-31', '2027-01-01')).toBe('Yesterday');
+    expect(summaryDayLabel('2026-12-16', '2026-12-18')).toBe('Wed 16 Dec 2026');
+  });
+
+  it('says when a note was saved', () => {
+    expect(summarySavedText('2026-12-18', '2026-12-18T17:42:10')).toBe('5:42 PM');
+    expect(summarySavedText('2026-12-17', '2026-12-18T09:10:00')).toBe('Fri 18 Dec 2026, 9:10 AM');
+    expect(summarySavedText('2026-12-18', null)).toBe('');
   });
 });

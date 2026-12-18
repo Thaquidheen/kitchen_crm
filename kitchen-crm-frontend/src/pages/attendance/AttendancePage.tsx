@@ -9,7 +9,7 @@
  */
 import type { ReactNode } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { CalendarDays, ClipboardList, Settings2, Sun, Table2 } from 'lucide-react';
+import { CalendarDays, ClipboardList, NotebookPen, Settings2, Sun, Table2 } from 'lucide-react';
 import { useIsSuperAdmin } from '@/features/auth/useIsSuperAdmin';
 import { usePermissions } from '@/features/permissions/usePermissions';
 import { NoAccess } from '@/features/permissions/NoAccess';
@@ -21,6 +21,7 @@ import {
 } from '@/features/attendance/attendanceRules';
 import { MyAttendanceTab } from './MyAttendanceTab';
 import { TodayTab } from './TodayTab';
+import { DailyWorkTab } from './DailyWorkTab';
 import { RegisterTab } from './RegisterTab';
 import { LeaveRequestsTab } from './LeaveRequestsTab';
 import { AttendanceSettingsTab } from './AttendanceSettingsTab';
@@ -28,6 +29,7 @@ import { AttendanceSettingsTab } from './AttendanceSettingsTab';
 const SUBTITLE: Record<AttendanceTab, string> = {
   mine: 'Your days this month and your leave. Check in and out with the button at the top.',
   today: 'Who is in today, who is late and who is away. Times are the office clock.',
+  work: 'What each staff member did on a day, in their own words. Staff write it on My attendance.',
   register: 'Every staff member, every day of the month — export it for salary.',
   leave: 'Leave asked for by staff. Waiting requests come first.',
   settings:
@@ -63,6 +65,7 @@ export function AttendancePage() {
   const tabs: { key: AttendanceTab; label: string; icon: ReactNode; count?: number }[] = [
     { key: 'mine', label: 'My attendance', icon: <CalendarDays size={14} /> },
     { key: 'today', label: 'Today', icon: <Sun size={14} /> },
+    { key: 'work', label: 'Daily work', icon: <NotebookPen size={14} /> },
     { key: 'register', label: 'Register', icon: <Table2 size={14} /> },
     { key: 'leave', label: 'Leave requests', icon: <ClipboardList size={14} />, count: pending.length },
     { key: 'settings', label: 'Settings', icon: <Settings2 size={14} /> },
@@ -118,6 +121,8 @@ export function AttendancePage() {
         <MyAttendanceTab canMark={can('attendance.mark')} canLeave={can('attendance.leave')} />
       ) : tab === 'today' ? (
         <TodayTab />
+      ) : tab === 'work' ? (
+        <DailyWorkTab />
       ) : tab === 'register' ? (
         <RegisterTab canCorrect={can('attendance.correct')} />
       ) : tab === 'leave' ? (
