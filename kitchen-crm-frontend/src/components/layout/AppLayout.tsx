@@ -16,8 +16,15 @@ export interface AppLayoutProps {
   showFooter?: boolean;
 }
 
+// Below Tailwind's md breakpoint the menu is a drawer that slides over the page.
+const MOBILE_QUERY = '(max-width: 767.98px)';
+const isMobileNow = () => typeof window !== 'undefined' && window.matchMedia(MOBILE_QUERY).matches;
+
 export const AppLayout = ({ children, showFooter = false }: AppLayoutProps) => {
+  // The desktop choice (full or icon rail) is kept apart from the phone drawer, so going to a
+  // phone width and back does not lose it, and the drawer always opens with its labels.
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
+  const [isMobile, setIsMobile] = useState(isMobileNow);
   const [isMobileOpen, setIsMobileOpen] = useState(false);
 
   // The concealed reporting module hides again the instant you LEAVE it.
@@ -53,42 +60,23 @@ export const AppLayout = ({ children, showFooter = false }: AppLayoutProps) => {
     }
   }, [rawKey, reportingKey, dispatch]);
 
-  // Auto-collapse sidebar on mobile and handle resize
+  // Follow the width: crossing the breakpoint closes the drawer. A plain resize does not, because
+  // a phone's address bar showing or hiding resizes the window while the drawer is in use.
   useEffect(() => {
-    const handleResize = () => {
-      const isMobile = window.innerWidth < 768; // md breakpoint
-      
-      if (isMobile) {
-        // On mobile, always collapse and close sidebar
-        setIsSidebarCollapsed(true);
-        setIsMobileOpen(false);
-      } else {
-        // On desktop, restore collapsed state if needed
-        // Keep current state but ensure mobile menu is closed
-        setIsMobileOpen(false);
-      }
+    const query = window.matchMedia(MOBILE_QUERY);
+    const onChange = () => {
+      setIsMobile(query.matches);
+      setIsMobileOpen(false);
     };
-
-    // Set initial state
-    handleResize();
-
-    // Listen for resize events
-    window.addEventListener('resize', handleResize);
-
-    return () => {
-      window.removeEventListener('resize', handleResize);
-    };
+    query.addEventListener('change', onChange);
+    return () => query.removeEventListener('change', onChange);
   }, []);
 
   const toggleSidebar = () => {
-    const isMobile = window.innerWidth < 768;
-    
     if (isMobile) {
-      // On mobile, toggle overlay menu
-      setIsMobileOpen(!isMobileOpen);
+      setIsMobileOpen((open) => !open);
     } else {
-      // On desktop, toggle collapsed state
-      setIsSidebarCollapsed(!isSidebarCollapsed);
+      setIsSidebarCollapsed((collapsed) => !collapsed);
     }
   };
 
@@ -97,17 +85,19 @@ export const AppLayout = ({ children, showFooter = false }: AppLayoutProps) => {
   };
 
   return (
-    <div className="flex h-screen bg-background-900 overflow-hidden">
+    <div className="flex h-[100dvh] bg-background-900 overflow-hidden">
       {/* Sidebar */}
       <Sidebar
-        isCollapsed={isSidebarCollapsed}
+        isCollapsed={isSidebarCollapsed && !isMobile}
         onToggle={toggleSidebar}
+        isMobile={isMobile}
         isMobileOpen={isMobileOpen}
         onMobileClose={closeMobileSidebar}
       />
 
-      {/* Main Content Area */}
-      <div className="flex-1 flex flex-col overflow-hidden">
+      {/* Main Content Area. min-w-0 lets it shrink below its content's width, so a wide table
+          scrolls inside its own box instead of pushing the whole page sideways on a phone. */}
+      <div className="flex-1 min-w-0 flex flex-col overflow-hidden">
         {/* Header */}
         <Header
           onMenuClick={toggleSidebar}

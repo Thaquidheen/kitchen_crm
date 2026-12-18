@@ -636,7 +636,7 @@ export function NotificationBell({ enabled }: { enabled: boolean }) {
       {open && (
         <>
           <div className="fixed inset-0 z-40" onClick={() => setOpen(false)} />
-          <div className="absolute right-0 mt-2 w-[352px] bg-background-800 border border-background-600 rounded-xl shadow-xl z-50 overflow-hidden">
+          <div className="fixed left-2 right-2 top-[62px] sm:absolute sm:left-auto sm:right-0 sm:top-auto sm:mt-2 sm:w-[352px] bg-background-800 border border-background-600 rounded-xl shadow-xl z-50 overflow-hidden">
             {/* Header */}
             <div className="px-4 py-2.5 border-b border-background-600 flex items-center gap-2">
               <AlarmClock size={15} className="text-primary-600" />

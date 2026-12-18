@@ -206,8 +206,8 @@ export function CustomerList({
     <div className="bg-background-800 border border-background-600 rounded-[14px] overflow-hidden">
       {/* Toolbar / bulk bar */}
       {!hasSelection ? (
-        <div className="flex items-center gap-2.5 px-3.5 py-3">
-          <div className="relative flex-1 max-w-[480px]">
+        <div className="flex flex-wrap items-center gap-2.5 px-3.5 py-3">
+          <div className="relative w-full sm:w-auto sm:flex-1 sm:max-w-[480px]">
             <Search
               size={15}
               className="absolute left-[11px] top-1/2 -translate-y-1/2 text-text-500 pointer-events-none"
