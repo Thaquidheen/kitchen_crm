@@ -29,7 +29,8 @@ export function WorkSummaryCard({ today }: { today: string }) {
   const saved = loaded?.summary ?? '';
   const text = drafts[day] ?? saved;
   const max = loaded?.maxChars ?? DEFAULT_MAX;
-  const length = summaryLength(text);
+  // Counted as the server counts it: without the spaces and line breaks at either end.
+  const length = summaryLength(cleanSummary(text));
   const tooLong = length > max;
   const editable = loaded ? loaded.editable : false;
   const dirty = !!loaded && cleanSummary(text) !== saved;
@@ -95,6 +96,8 @@ export function WorkSummaryCard({ today }: { today: string }) {
         ) : (
           <textarea
             id="work-summary-text"
+            aria-describedby="work-summary-count"
+            aria-invalid={tooLong || undefined}
             value={isLoading && !loaded ? '' : text}
             onChange={(e) => setDrafts((d) => ({ ...d, [day]: e.target.value }))}
             onKeyDown={(e) => {
@@ -123,9 +126,12 @@ export function WorkSummaryCard({ today }: { today: string }) {
           </span>
           <span className="flex-1" />
           <span
+            id="work-summary-count"
+            aria-live="polite"
             className="text-[11.5px] tabular-nums"
             style={{ color: tooLong ? 'var(--color-error)' : 'var(--color-text-500)' }}
           >
+            {tooLong ? `Too long: remove ${length - max} · ` : ''}
             {length} / {max}
           </span>
           <button

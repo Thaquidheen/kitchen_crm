@@ -3,7 +3,7 @@
  * check-out beside it. Pick the day with the arrows or the date box; those who wrote a summary come
  * first. Today's page is re-read every two minutes so notes appear as staff save them.
  */
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ChevronLeft, ChevronRight, Clock } from 'lucide-react';
 import { useGetDailyWorkQuery, useServerToday } from '@/features/attendance/attendanceAPI';
 import { addDays, fmtDate, fmtSpan, summaryDayLabel, summarySavedText } from '@/features/attendance/attendanceRules';
@@ -12,13 +12,20 @@ import { FIELD, Panel } from '@/features/attendance/components/MonthSwitcher';
 
 type Show = 'all' | 'written' | 'missing';
 
+/** The later of two yyyy-MM-dd days (either may be missing). */
+const latest = (a?: string | null, b?: string | null) => (a && b ? (a > b ? a : b) : a || b || undefined);
+
 const initialOf = (name?: string | null) => (name ?? '').trim().charAt(0).toUpperCase() || '?';
 
 const navBtn =
   'w-[36px] h-[36px] rounded-[10px] border border-background-600 flex items-center justify-center text-text-700 hover:bg-background-700 transition-colors disabled:opacity-40 disabled:hover:bg-transparent';
 
 export function DailyWorkTab() {
-  const today = useServerToday();
+  const settingsToday = useServerToday();
+  // The settings are read once; every answer here carries the server's today too, so a page left
+  // open overnight moves on to the new day with its next two-minute re-read.
+  const [seenToday, setSeenToday] = useState<string | undefined>(undefined);
+  const today = latest(settingsToday, seenToday);
   const [picked, setPicked] = useState<string | null>(null);
   const [show, setShow] = useState<Show>('all');
   const day = picked && today && picked <= today ? picked : today;
@@ -27,6 +34,11 @@ export function DailyWorkTab() {
     skip: !day,
     pollingInterval: day && day === today ? 120000 : 0,
   });
+  useEffect(() => {
+    if (data?.today) {
+      setSeenToday((t) => latest(t, data.today));
+    }
+  }, [data?.today]);
 
   if (!day || !today) {
     return (

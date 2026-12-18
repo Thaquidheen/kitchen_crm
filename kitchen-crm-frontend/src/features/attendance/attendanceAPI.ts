@@ -59,7 +59,17 @@ export const attendanceAPI = api.injectEndpoints({
     saveMyWorkSummary: builder.mutation<WorkSummary, SaveWorkSummaryBody>({
       query: (body) => ({ url: '/attendance/me/work-summary', method: 'PUT', body }),
       transformResponse: unwrap<WorkSummary>('Could not save your work summary'),
-      invalidatesTags: [MY_WORK, DAILY_WORK],
+      // The answer is the saved note: put it straight into the card's cache, so the box never
+      // shows the old text while a re-read is on its way (typing then would build on it).
+      async onQueryStarted(_body, { dispatch, queryFulfilled }) {
+        try {
+          const { data } = await queryFulfilled;
+          dispatch(attendanceAPI.util.upsertQueryData('getMyWorkSummary', data.date, data));
+        } catch {
+          // The card shows the error; nothing to put back.
+        }
+      },
+      invalidatesTags: [DAILY_WORK],
     }),
     getDailyWork: builder.query<DailyWork, string>({
       query: (date) => ({ url: '/attendance/work-summaries', params: { date } }),
