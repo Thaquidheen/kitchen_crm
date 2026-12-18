@@ -36,7 +36,7 @@ export function ThemeSelector() {
         {/* Active indicator */}
         {isActive && (
           <div className="absolute top-2 right-2 z-10">
-            <div className="bg-primary-500 text-white rounded-full p-1">
+            <div className="bg-primary-500 text-[color:var(--on-accent)] rounded-full p-1">
               <Check className="w-4 h-4" />
             </div>
           </div>

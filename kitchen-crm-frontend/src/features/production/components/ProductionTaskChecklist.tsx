@@ -707,7 +707,7 @@ export const ProductionTaskChecklist: React.FC<ProductionTaskChecklistProps> = (
         <button
           onClick={() => handleUpdateTask(task)}
           disabled={!editTaskForm.taskTitle.trim()}
-          className="px-3 py-2 bg-primary-600 text-white text-sm rounded-lg hover:bg-primary-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1"
+          className="px-3 py-2 bg-primary-600 text-[color:var(--on-accent)] text-sm rounded-lg hover:bg-primary-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1"
         >
           <Save className="w-3.5 h-3.5" />
           Save
@@ -765,7 +765,7 @@ export const ProductionTaskChecklist: React.FC<ProductionTaskChecklistProps> = (
         <button
           onClick={() => handleCreateTask(groupId)}
           disabled={isCreatingTask || !newTask.taskTitle.trim()}
-          className="px-3 py-2 bg-primary-600 text-white text-sm rounded-lg hover:bg-primary-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1"
+          className="px-3 py-2 bg-primary-600 text-[color:var(--on-accent)] text-sm rounded-lg hover:bg-primary-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1"
         >
           {isCreatingTask ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
           Save
@@ -1039,7 +1039,7 @@ export const ProductionTaskChecklist: React.FC<ProductionTaskChecklistProps> = (
                   <button
                     onClick={handleApplyStandard}
                     disabled={isApplying}
-                    className="inline-flex items-center gap-2 px-4 py-2 bg-primary-600 text-white rounded-lg hover:bg-primary-700 transition-colors disabled:opacity-50"
+                    className="inline-flex items-center gap-2 px-4 py-2 bg-primary-600 text-[color:var(--on-accent)] rounded-lg hover:bg-primary-700 transition-colors disabled:opacity-50"
                   >
                     {isApplying ? <Loader2 className="w-4 h-4 animate-spin" /> : <ListChecks className="w-4 h-4" />}
                     Apply standard stages
@@ -1102,7 +1102,7 @@ export const ProductionTaskChecklist: React.FC<ProductionTaskChecklistProps> = (
                 <button
                   onClick={handleCreateGroup}
                   disabled={isCreatingGroup || !newGroup.groupTitle.trim()}
-                  className="px-4 py-2 bg-primary-600 text-white rounded-lg hover:bg-primary-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2"
+                  className="px-4 py-2 bg-primary-600 text-[color:var(--on-accent)] rounded-lg hover:bg-primary-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2"
                 >
                   {isCreatingGroup ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
                   Create Group

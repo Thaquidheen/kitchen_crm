@@ -39,7 +39,7 @@ export const VerticalButton = ({
     secondary:
       'bg-background-800 border-2 border-background-600/50 hover:bg-background-700 hover:border-primary-600/50 text-text-900 shadow-md shadow-background-900/30 hover:shadow-lg focus:ring-primary-500 active:bg-background-800',
     danger:
-      'bg-gradient-to-b from-error to-error/90 hover:from-error/90 hover:to-error/80 text-white shadow-lg shadow-error/40 hover:shadow-xl hover:shadow-error/50 focus:ring-error active:from-error/80 active:to-error/70 border border-error/20',
+      'bg-gradient-to-b from-error to-error/90 hover:from-error/90 hover:to-error/80 text-[color:var(--on-accent)] shadow-lg shadow-error/40 hover:shadow-xl hover:shadow-error/50 focus:ring-error active:from-error/80 active:to-error/70 border border-error/20',
     ghost:
       'bg-transparent hover:bg-background-700/80 text-text-900 border border-background-600/50 hover:border-primary-600/50 focus:ring-primary-500 active:bg-background-800 shadow-sm hover:shadow-md',
     outline:
