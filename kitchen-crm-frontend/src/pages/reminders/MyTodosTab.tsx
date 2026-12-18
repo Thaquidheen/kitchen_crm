@@ -326,7 +326,7 @@ export const MyTodosTab: React.FC = () => {
                     </button>
                     <div className="flex-1 min-w-0">
                       <div
-                        className={`text-[13px] truncate ${
+                        className={`text-[13px] break-words sm:truncate ${
                           t.completed ? 'line-through text-text-500' : 'font-medium text-text-900'
                         }`}
                         title={t.todoTitle}
@@ -342,7 +342,8 @@ export const MyTodosTab: React.FC = () => {
                       )}
                     </div>
                     {!isDone && priorityPill(t.priority)}
-                    <div className="flex gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity">
+                    {/* Hidden until hover only where there is a mouse; touch screens always show them. */}
+                    <div className="flex gap-0.5 shrink-0 transition-opacity [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100 [@media(hover:hover)]:focus-within:opacity-100">
                       <button
                         onClick={() => openEdit(t)}
                         title="Edit"
