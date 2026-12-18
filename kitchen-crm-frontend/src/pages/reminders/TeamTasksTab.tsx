@@ -494,7 +494,9 @@ export const TeamTasksTab: React.FC = () => {
                   return (
                   <div key={t.id} id={`team-task-${t.id}`}>
                   <div
-                    className="flex items-center gap-3 px-4 py-2.5 transition-colors group"
+                    // Phones: avatar + text fill the first line, the buttons drop to a line of their own;
+                    // otherwise the badge, reply and action buttons squeeze the title to a few letters.
+                    className="flex flex-wrap sm:flex-nowrap items-center gap-x-3 gap-y-2 px-4 py-2.5 transition-colors group"
                     style={pstyle.row(t.priority, t.completed)}
                   >
                     <span
@@ -503,9 +505,9 @@ export const TeamTasksTab: React.FC = () => {
                     >
                       {initialOf(t.assignedToUserName)}
                     </span>
-                    <div className="flex-1 min-w-0">
+                    <div className="flex-1 min-w-0 basis-[calc(100%-2.5rem)] sm:basis-auto">
                       <div
-                        className={`text-[13px] truncate ${t.completed ? 'line-through text-text-500' : 'font-medium text-text-900'}`}
+                        className={`text-[13px] break-words sm:truncate ${t.completed ? 'line-through text-text-500' : 'font-medium text-text-900'}`}
                         title={t.taskTitle}
                       >
                         {t.taskTitle}
@@ -540,6 +542,7 @@ export const TeamTasksTab: React.FC = () => {
                         </button>
                       )}
                     </div>
+                    <div className="flex items-center gap-2 sm:gap-3 w-full sm:w-auto pl-10 sm:pl-0 shrink-0">
                     {!t.completed && priorityPill(t.priority)}
                     <button
                       type="button"
@@ -572,7 +575,8 @@ export const TeamTasksTab: React.FC = () => {
                         <Eye size={13} /> Seen
                       </button>
                     )}
-                    <div className="flex gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity">
+                    {/* Hidden until hover only where there is a mouse; touch screens always show them. */}
+                    <div className="flex gap-0.5 ml-auto sm:ml-0 transition-opacity [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100 [@media(hover:hover)]:focus-within:opacity-100">
                       {t.completed ? (
                         <button onClick={() => doReopen(t)} title="Reopen — send it back to them" className={iconBtnCls}>
                           <RotateCcw size={13} />
@@ -590,6 +594,7 @@ export const TeamTasksTab: React.FC = () => {
                       <button onClick={() => setDeleteTarget(t)} title="Delete" className={iconBtnCls}>
                         <Trash2 size={13} />
                       </button>
+                    </div>
                     </div>
                   </div>
                   {threadOpen && <TaskReplyThread task={t} viewer="assigner" autoFocus />}
