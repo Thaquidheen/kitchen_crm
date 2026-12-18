@@ -360,3 +360,50 @@ export interface AskLeaveBody {
   /** Only for /leave/record: whose leave it is. */
   userId?: number;
 }
+
+/* ---------- The daily work summary ---------- */
+
+/** A staff member's own summary of one day (GET/PUT /attendance/me/work-summary). */
+export interface WorkSummary {
+  /** yyyy-MM-dd, the day this note is about. */
+  date: string;
+  /** yyyy-MM-dd, the server's today. */
+  today: string;
+  /** False for the administrator, who keeps no attendance. */
+  staff: boolean;
+  /** '' when nothing is written yet. */
+  summary: string;
+  /** "2026-12-18T17:42:10", or null when nothing is written. */
+  updatedAt: string | null;
+  /** Whether it may still be changed: today or yesterday. */
+  editable: boolean;
+  maxChars: number;
+}
+
+/** Save one's own summary of a day; an empty summary removes the note. */
+export interface SaveWorkSummaryBody {
+  date: string;
+  summary: string;
+}
+
+/** One staff member on the "Daily work" tab. */
+export interface DailyWorkRow {
+  userId: number;
+  name: string;
+  staffTypeLabel?: string | null;
+  active: boolean;
+  /** "HH:mm", or null. */
+  checkInAt: string | null;
+  checkOutAt: string | null;
+  /** null when they wrote nothing that day. */
+  summary: string | null;
+  updatedAt: string | null;
+}
+
+/** Everyone's summary for one day (GET /attendance/work-summaries): writers first, then the rest. */
+export interface DailyWork {
+  date: string;
+  today: string;
+  written: number;
+  rows: DailyWorkRow[];
+}

@@ -19,9 +19,12 @@ import type {
   OfficeLocationBody,
   TodayRow,
   CorrectRecordBody,
+  DailyWork,
+  SaveWorkSummaryBody,
   StaffHours,
   StaffHoursBody,
   StaffPick,
+  WorkSummary,
 } from './types';
 
 const unwrap = <T,>(fallback: string) => (r: ApiResponse<T>): T => {
@@ -42,9 +45,37 @@ const LEAVE = { type: 'Attendance', id: 'LEAVE' } as const;
 const SETTINGS = { type: 'Attendance', id: 'SETTINGS' } as const;
 const STAFF_HOURS = { type: 'Attendance', id: 'STAFF_HOURS' } as const;
 const STAFF = { type: 'Attendance', id: 'STAFF' } as const;
+// The daily work summary: MY_WORK = one's own notes, DAILY_WORK = everyone's for a day.
+const MY_WORK = { type: 'Attendance', id: 'MY_WORK' } as const;
+const DAILY_WORK = { type: 'Attendance', id: 'DAILY_WORK' } as const;
 
 export const attendanceAPI = api.injectEndpoints({
   endpoints: (builder) => ({
+    getMyWorkSummary: builder.query<WorkSummary, string>({
+      query: (date) => ({ url: '/attendance/me/work-summary', params: { date } }),
+      transformResponse: unwrap<WorkSummary>('Failed to load your work summary'),
+      providesTags: [MY_WORK],
+    }),
+    saveMyWorkSummary: builder.mutation<WorkSummary, SaveWorkSummaryBody>({
+      query: (body) => ({ url: '/attendance/me/work-summary', method: 'PUT', body }),
+      transformResponse: unwrap<WorkSummary>('Could not save your work summary'),
+      // The answer is the saved note: put it straight into the card's cache, so the box never
+      // shows the old text while a re-read is on its way (typing then would build on it).
+      async onQueryStarted(_body, { dispatch, queryFulfilled }) {
+        try {
+          const { data } = await queryFulfilled;
+          dispatch(attendanceAPI.util.upsertQueryData('getMyWorkSummary', data.date, data));
+        } catch {
+          // The card shows the error; nothing to put back.
+        }
+      },
+      invalidatesTags: [DAILY_WORK],
+    }),
+    getDailyWork: builder.query<DailyWork, string>({
+      query: (date) => ({ url: '/attendance/work-summaries', params: { date } }),
+      transformResponse: unwrap<DailyWork>('Failed to load the daily work summaries'),
+      providesTags: [DAILY_WORK],
+    }),
     getMyToday: builder.query<MyToday, void>({
       query: () => '/attendance/me/today',
       transformResponse: unwrap<MyToday>('Failed to load your attendance'),
@@ -219,6 +250,9 @@ export const attendanceAPI = api.injectEndpoints({
 });
 
 export const {
+  useGetMyWorkSummaryQuery,
+  useSaveMyWorkSummaryMutation,
+  useGetDailyWorkQuery,
   useGetMyTodayQuery,
   useCheckInMutation,
   useCheckOutMutation,
