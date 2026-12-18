@@ -581,7 +581,7 @@ function AccessoryFormModal({
                 <button
                   type="button"
                   onClick={handleRemoveImage}
-                  className="absolute -top-2 -right-2 bg-error text-white rounded-full p-1 hover:bg-error/80"
+                  className="absolute -top-2 -right-2 bg-error text-[color:var(--on-accent)] rounded-full p-1 hover:bg-error/80"
                   title="Remove image"
                 >
                   <X className="w-3 h-3" />

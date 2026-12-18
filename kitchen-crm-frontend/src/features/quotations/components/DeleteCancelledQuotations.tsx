@@ -209,7 +209,7 @@ export const DeleteCancelledQuotations: React.FC = () => {
                 type="button"
                 onClick={run}
                 disabled={deleting || count === 0}
-                className="px-4 py-2 rounded-[10px] text-[13px] font-semibold bg-error text-white hover:brightness-105 disabled:opacity-60"
+                className="px-4 py-2 rounded-[10px] text-[13px] font-semibold bg-error text-[color:var(--on-accent)] hover:brightness-105 disabled:opacity-60"
               >
                 {deleting ? 'Deleting…' : `Delete ${quotationsWord(count)}`}
               </button>
@@ -235,7 +235,7 @@ export const DeleteCancelledQuotations: React.FC = () => {
                 type="button"
                 onClick={() => setConfirming('all')}
                 disabled={rows.length === 0}
-                className="px-4 py-2 rounded-[10px] text-[13px] font-semibold bg-error text-white hover:brightness-105 disabled:opacity-50"
+                className="px-4 py-2 rounded-[10px] text-[13px] font-semibold bg-error text-[color:var(--on-accent)] hover:brightness-105 disabled:opacity-50"
               >
                 Delete all cancelled ({total})
               </button>

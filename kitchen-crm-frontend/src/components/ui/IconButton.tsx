@@ -47,8 +47,8 @@ export const IconButton = ({
         : 'bg-background-700 border border-primary-600/50 hover:bg-background-600 hover:border-primary-500 text-text-900 shadow-md shadow-background-900/30 hover:shadow-lg focus:ring-primary-500 active:bg-background-800',
     danger:
       size === 'sm'
-        ? 'bg-error hover:bg-error/90 text-white shadow-md shadow-error/30 hover:shadow-lg hover:shadow-error/40 focus:ring-error active:bg-error/80 border border-error/30'
-        : 'bg-gradient-to-r from-error to-error/90 hover:from-error/90 hover:to-error/80 text-white shadow-lg shadow-error/40 hover:shadow-xl hover:shadow-error/50 focus:ring-error active:from-error/80 active:to-error/70 border border-error/20',
+        ? 'bg-error hover:bg-error/90 text-[color:var(--on-accent)] shadow-md shadow-error/30 hover:shadow-lg hover:shadow-error/40 focus:ring-error active:bg-error/80 border border-error/30'
+        : 'bg-gradient-to-r from-error to-error/90 hover:from-error/90 hover:to-error/80 text-[color:var(--on-accent)] shadow-lg shadow-error/40 hover:shadow-xl hover:shadow-error/50 focus:ring-error active:from-error/80 active:to-error/70 border border-error/20',
     ghost:
       size === 'sm'
         ? 'bg-transparent hover:bg-background-700/80 text-text-900 border border-background-600/40 hover:border-primary-600/40 focus:ring-primary-500 active:bg-background-800'
