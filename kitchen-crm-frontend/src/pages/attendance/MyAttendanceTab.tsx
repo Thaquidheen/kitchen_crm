@@ -3,7 +3,8 @@
  * totals and how much of the month's paid leave is used up) and, when allowed, their leave — ask
  * for it and see or take back their requests, each with how much of it is paid. A picked day
  * shows where it was checked in and out from and, for a leave day, whether it was paid or is
- * leave without pay.
+ * leave without pay. Under today's line: the day's work summary, which the administrator reads on
+ * "Daily work".
  */
 import { useMemo, useState } from 'react';
 import toast from 'react-hot-toast';
@@ -42,6 +43,7 @@ import {
 } from '@/features/attendance/attendanceRules';
 import type { AttendanceDay, LeaveRequest } from '@/features/attendance/types';
 import { CheckInButton } from '@/features/attendance/components/CheckInButton';
+import { WorkSummaryCard } from '@/features/attendance/components/WorkSummaryCard';
 import { FIELD, MonthSwitcher, Panel } from '@/features/attendance/components/MonthSwitcher';
 import { LeaveStatusPill, StatusLegend, StatusPill } from '@/features/attendance/components/StatusPill';
 import { PlaceAttribution, PlaceBadge } from '@/features/attendance/components/PlaceBadge';
@@ -98,6 +100,7 @@ export function MyAttendanceTab({ canMark, canLeave }: { canMark: boolean; canLe
               </div>
             </Panel>
           )}
+          <WorkSummaryCard today={todayDate} />
           <MyMonth key={currentMonth} currentMonth={currentMonth} />
         </>
       )}
