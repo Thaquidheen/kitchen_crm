@@ -124,7 +124,7 @@ export function AdminTodoList({ selectedDate }: AdminTodoListProps) {
                   className={clsx(
                     'mt-1 flex-shrink-0 w-5 h-5 rounded border-2 flex items-center justify-center transition-all',
                     todo.completed
-                      ? 'bg-success border-success text-white'
+                      ? 'bg-success border-success text-[color:var(--on-accent)]'
                       : 'border-background-500 hover:border-success'
                   )}
                 >

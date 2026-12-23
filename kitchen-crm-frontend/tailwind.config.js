@@ -73,6 +73,10 @@ export default {
           100: '#FFCCCC',
         },
         white: {
+          // DEFAULT keeps plain `white` working (text-white on red/purple buttons, switch knobs,
+          // bg-white/20 icon chips): without it the shade scale replaced Tailwind's white and
+          // none of those classes produced any colour.
+          DEFAULT: '#FFFFFF',
           900: '#FFFFFF',
           800: '#F5F5F5',
           700: '#E5E5E5',

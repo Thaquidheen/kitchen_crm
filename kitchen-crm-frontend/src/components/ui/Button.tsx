@@ -40,7 +40,7 @@ export const Button = ({
     secondary:
       'bg-background-800 border border-background-500 text-text-900 font-medium hover:bg-background-700 active:bg-background-600',
     danger:
-      'bg-error text-white font-semibold hover:brightness-105 active:brightness-95 border border-transparent',
+      'bg-error text-[color:var(--on-accent)] font-semibold hover:brightness-105 active:brightness-95 border border-transparent',
     ghost:
       'bg-transparent text-text-700 font-medium hover:bg-background-700 hover:text-text-900 active:bg-background-600 border border-transparent',
     outline:
