@@ -219,7 +219,16 @@ public enum Permission {
     ARCHITECTS_VISITS("architects.visits", "Architects & builders", "Record visits",
             "Record a visit and remove one.", true, false, "architects.view"),
     ARCHITECTS_REMINDERS("architects.reminders", "Architects & builders", "Reminders",
-            "Set their own reminders on an architect or builder.", true, false, "architects.view");
+            "Set their own reminders on an architect or builder.", true, false, "architects.view"),
+
+    // ---- tickets: bugs in the CRM and wishes for new features. Only the administrator works on
+    // them (role check in TicketService); staff raise them and confirm the fix.
+    TICKETS_RAISE("tickets.raise", "Tickets", "Report problems and ideas",
+            "Raise a ticket for a bug in the CRM or a new feature, add notes, screenshots and voice messages "
+                    + "to their own tickets, and confirm when it is fixed.", true, false),
+    TICKETS_VIEW_ALL("tickets.view_all", "Tickets", "See all tickets",
+            "Read the tickets everyone raised, not only their own. They can still act only on their own.",
+            false, false, "tickets.raise");
 
     private static final Map<String, Permission> BY_KEY =
             Arrays.stream(values()).collect(Collectors.toMap(Permission::key, Function.identity()));

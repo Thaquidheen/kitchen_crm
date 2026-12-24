@@ -28,7 +28,7 @@ import type { EmployeeTask } from '../../features/task-management/types';
 import { useIsSuperAdmin } from '../../features/auth/useIsSuperAdmin';
 import { usePermissions } from '../../features/permissions/usePermissions';
 import { usePriorityStyle, PRIORITY_LABEL } from '../../features/task-management/usePriorityStyle';
-import { ROUTES } from '../../routes/routes.config';
+import { getTicketRoute, ROUTES } from '../../routes/routes.config';
 import { FilterChips } from '../shared/FilterChips';
 import { fmtReminderDateTime } from '../../utils/reminderFormat';
 import { latestReplyFromOtherSide, unreadRepliesFor } from '../../features/task-management/components/TaskReplyThread';
@@ -50,8 +50,22 @@ import {
   type CustomerStageRequest,
 } from '../../features/customers/stageRequestsAPI';
 import { stageMoveText, stageRequestNewsText } from '../../features/customers/stageRequestRules';
+import { useGetTicketFeedQuery } from '../../features/tickets/ticketsAPI';
+import { feedText as ticketNewsText } from '../../features/tickets/ticketRules';
+import type { TicketFeedItem } from '../../features/tickets/types';
 
-type SourceKey = '' | 'TODOS' | 'ASSIGNED' | 'TEAM' | 'DESIGNS' | 'QUOTES' | 'CUSTOMERS' | 'PRODUCTION' | 'APPLIANCE' | 'ARCHITECT';
+type SourceKey =
+  | ''
+  | 'TODOS'
+  | 'ASSIGNED'
+  | 'TEAM'
+  | 'DESIGNS'
+  | 'QUOTES'
+  | 'TICKETS'
+  | 'CUSTOMERS'
+  | 'PRODUCTION'
+  | 'APPLIANCE'
+  | 'ARCHITECT';
 
 interface BellReminder {
   id: number;
@@ -78,6 +92,7 @@ const SOURCE_META: Record<string, { st: string; label: string }> = {
   TEAM: { st: 'confirmed', label: 'Team' },
   DESIGNS: { st: 'potential', label: 'Designs' },
   QUOTES: { st: 'quote', label: 'Quotations' },
+  TICKETS: { st: 'lost', label: 'Tickets' },
 };
 
 const sourceKeyOf = (r: BellReminder): 'CUSTOMERS' | 'PRODUCTION' | 'APPLIANCE' | 'ARCHITECT' => {
@@ -164,6 +179,13 @@ export function NotificationBell({ enabled }: { enabled: boolean }) {
     skip: !enabled,
   });
   const [markStageAnswersSeen] = useMarkStageAnswersSeenMutation();
+  // Tickets: the admin hears about new and reopened tickets and notes; whoever raised one hears
+  // each step and note. Opening the ticket clears it.
+  const canTickets = can('tickets.raise');
+  const { data: ticketFeed } = useGetTicketFeedQuery(undefined, {
+    pollingInterval: 60000,
+    skip: !enabled || !canTickets,
+  });
   const [markReminderDone] = useMarkReminderDoneMutation();
   const [markTodoComplete] = useMarkTodoCompleteMutation();
   const [markTaskComplete] = useMarkTaskCompleteMutation();
@@ -179,7 +201,9 @@ export function NotificationBell({ enabled }: { enabled: boolean }) {
   const managesQuotes = !!quoteMe?.canManage;
   const editRequests: QuotationEditRequest[] = editFeed?.items ?? [];
   const stageRequests: CustomerStageRequest[] = stageFeed?.items ?? [];
+  const tickets: TicketFeedItem[] = canTickets ? ticketFeed?.items ?? [] : [];
   const badgeCount =
+    (canTickets ? ticketFeed?.count ?? 0 : 0) +
     (notifData?.count ?? 0) +
     (todoNotif?.count ?? 0) +
     (dueTaskNotif?.count ?? 0) +
@@ -207,7 +231,8 @@ export function NotificationBell({ enabled }: { enabled: boolean }) {
         designs.length +
         quotes.length +
         editRequests.length +
-        stageRequests.length,
+        stageRequests.length +
+        tickets.length,
     },
     ...(canTodos ? [{ key: 'TODOS', label: 'To-dos', st: SOURCE_META.TODOS.st, count: todos.length }] : []),
     ...(canMine ? [{ key: 'ASSIGNED', label: 'Assigned to me', st: SOURCE_META.ASSIGNED.st, count: dueTasks.length }] : []),
@@ -218,6 +243,7 @@ export function NotificationBell({ enabled }: { enabled: boolean }) {
     ...(managesQuotes || quotes.length + editRequests.length > 0
       ? [{ key: 'QUOTES', label: 'Quotations', st: SOURCE_META.QUOTES.st, count: quotes.length + editRequests.length }]
       : []),
+    ...(canTickets ? [{ key: 'TICKETS', label: 'Tickets', st: SOURCE_META.TICKETS.st, count: tickets.length }] : []),
     { key: 'CUSTOMERS', label: 'Customers', st: SOURCE_META.CUSTOMERS.st, count: counts.CUSTOMERS + stageRequests.length },
     { key: 'PRODUCTION', label: 'Production', st: SOURCE_META.PRODUCTION.st, count: counts.PRODUCTION },
     { key: 'APPLIANCE', label: 'Appliance', st: SOURCE_META.APPLIANCE.st, count: counts.APPLIANCE },
@@ -228,7 +254,12 @@ export function NotificationBell({ enabled }: { enabled: boolean }) {
   const filter: SourceKey = chips.some((c) => c.key === chosenFilter) ? chosenFilter : '';
 
   const isTaskFilter =
-    filter === 'TODOS' || filter === 'ASSIGNED' || filter === 'TEAM' || filter === 'DESIGNS' || filter === 'QUOTES';
+    filter === 'TODOS' ||
+    filter === 'ASSIGNED' ||
+    filter === 'TEAM' ||
+    filter === 'DESIGNS' ||
+    filter === 'QUOTES' ||
+    filter === 'TICKETS';
   const visibleReminders =
     filter === '' ? reminders : isTaskFilter ? [] : reminders.filter((r) => sourceKeyOf(r) === filter);
   const visibleTodos = filter === '' || filter === 'TODOS' ? todos : [];
@@ -238,6 +269,7 @@ export function NotificationBell({ enabled }: { enabled: boolean }) {
   const visibleQuotes = filter === '' || filter === 'QUOTES' ? quotes : [];
   const visibleEditRequests = filter === '' || filter === 'QUOTES' ? editRequests : [];
   const visibleStageRequests = filter === '' || filter === 'CUSTOMERS' ? stageRequests : [];
+  const visibleTickets = filter === '' || filter === 'TICKETS' ? tickets : [];
 
   // Server-computed bucket: everything in this feed is today-or-earlier, so it is either
   // OVERDUE or TODAY. To-dos due before today count as overdue by their date string; assigned
@@ -265,7 +297,8 @@ export function NotificationBell({ enabled }: { enabled: boolean }) {
     visibleDesigns.length +
     visibleQuotes.length +
     visibleEditRequests.length +
-    visibleStageRequests.length;
+    visibleStageRequests.length +
+    visibleTickets.length;
 
   const viewAll = () => {
     setOpen(false);
@@ -273,7 +306,9 @@ export function NotificationBell({ enabled }: { enabled: boolean }) {
     else if (filter === 'TEAM') navigate(`${ROUTES.REMINDERS}?tab=team`);
     else if (filter === 'DESIGNS') navigate(ROUTES.DESIGNS);
     else if (filter === 'QUOTES') navigate(`${ROUTES.QUOTATIONS}?view=board`);
-    else if (filter === '') navigate(ROUTES.REMINDERS);
+    else if (filter === 'TICKETS') {
+      navigate(ROUTES.TICKETS);
+    } else if (filter === '') navigate(ROUTES.REMINDERS);
     else navigate(`${ROUTES.REMINDERS}?source=${filter}`);
   };
 
@@ -495,6 +530,28 @@ export function NotificationBell({ enabled }: { enabled: boolean }) {
     </div>
   );
 
+  /** A ticket with something new: opening it clears it from the bell. */
+  const TicketNewsRow = ({ t }: { t: TicketFeedItem }) => (
+    <div className="px-4 py-2.5 hover:bg-background-700 transition-colors">
+      <button
+        className="text-left w-full"
+        onClick={() => {
+          setOpen(false);
+          navigate(getTicketRoute(t.id));
+        }}
+      >
+        <p className="text-[13px] text-text-900 font-medium flex items-center gap-1.5 min-w-0">
+          <span className="text-text-600 tabular-nums shrink-0">#{t.id}</span>
+          <span className="truncate">{t.title}</span>
+        </p>
+        <p className="text-[12.5px] text-text-900 mt-0.5 line-clamp-2 break-words">{ticketNewsText(t.lastAction, t.byName)}</p>
+        <p className="text-[11.5px] text-text-600 mt-0.5">
+          {t.kind === 'BUG' ? 'Bug' : 'New feature'} · {fmtReminderDateTime(t.at)}
+        </p>
+      </button>
+    </div>
+  );
+
   /** A request to move a Follow Up customer back: waiting for the admin, or answered for whoever asked. */
   const StageRequestRow = ({ r }: { r: CustomerStageRequest }) => (
     <div className="px-4 py-2.5 hover:bg-background-700 transition-colors">
@@ -583,6 +640,7 @@ export function NotificationBell({ enabled }: { enabled: boolean }) {
     budget -= slice.length;
     return slice;
   };
+  const shownTickets = take(visibleTickets);
   const shownDesigns = take(visibleDesigns);
   const shownStageRequests = take(visibleStageRequests);
   const shownEditRequests = take(visibleEditRequests);
@@ -598,6 +656,7 @@ export function NotificationBell({ enabled }: { enabled: boolean }) {
   const shownTodayTodos = take(todayTodos);
   const shownTodayReminders = take(todayReminders);
   const shownCount =
+    shownTickets.length +
     shownStageRequests.length +
     shownDesigns.length +
     shownEditRequests.length +
@@ -660,6 +719,16 @@ export function NotificationBell({ enabled }: { enabled: boolean }) {
                 </p>
               ) : (
                 <>
+                  {shownTickets.length > 0 && (
+                    <>
+                      <GroupHeader label="Tickets" tone="nego" />
+                      <div className="divide-y divide-background-600">
+                        {shownTickets.map((t) => (
+                          <TicketNewsRow key={`t${t.id}`} t={t} />
+                        ))}
+                      </div>
+                    </>
+                  )}
                   {shownDesigns.length > 0 && (
                     <>
                       <GroupHeader label="Designs" tone="nego" />

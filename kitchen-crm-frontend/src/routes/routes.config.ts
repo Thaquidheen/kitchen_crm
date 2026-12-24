@@ -70,6 +70,10 @@ export const ROUTES = {
   // Check in / out, the register, leave and office rules (each tab follows its own permission)
   ATTENDANCE: '/attendance',
   PERMISSIONS: '/permissions',
+  // Bugs in the CRM and wishes for new features: staff raise them, the administrator works on them
+  TICKETS: '/tickets',
+  TICKET_NEW: '/tickets/new',
+  TICKET_DETAIL: '/tickets/:id',
 
   // Laser meter: settings for everyone; Device Lab + adapters tabs for admins
   LASER_METER: '/laser-meter',
@@ -77,6 +81,7 @@ export const ROUTES = {
 
 // Helper functions to generate dynamic routes
 export const getCustomerDetailRoute = (id: number) => `/customers/${id}`;
+export const getTicketRoute = (id: number) => `/tickets/${id}`;
 export const getSiteMeasurementRoute = (id: number) => `/customers/${id}/site-measurement`;
 export const getProductionDetailRoute = (customerId: number) =>
   `/production/customer/${customerId}`;

@@ -252,7 +252,12 @@ public class PermissionInterceptor implements HandlerInterceptor {
             new Rule(Set.of("POST"), "/api/v1/attendance/leave/record", Permission.ATTENDANCE_APPROVE_LEAVE),
             new Rule(READ, "/api/v1/attendance/leave/staff", Permission.ATTENDANCE_APPROVE_LEAVE),
             new Rule(Set.of("PUT"), "/api/v1/attendance/leave/*/revoke", Permission.ATTENDANCE_APPROVE_LEAVE),
-            new Rule(ANY, "/api/v1/attendance/**", Permission.ATTENDANCE_REGISTER)
+            new Rule(ANY, "/api/v1/attendance/**", Permission.ATTENDANCE_REGISTER),
+
+            // ---- tickets. Everything needs "Report problems and ideas"; which ticket a person may
+            // see or move is checked in TicketService (the administrator passes every rule).
+            new Rule(ANY, "/api/v1/tickets", Permission.TICKETS_RAISE),
+            new Rule(ANY, "/api/v1/tickets/**", Permission.TICKETS_RAISE)
     );
 
     private static final AntPathMatcher MATCHER = new AntPathMatcher();
