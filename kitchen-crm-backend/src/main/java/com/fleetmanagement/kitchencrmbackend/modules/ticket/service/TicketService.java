@@ -101,18 +101,26 @@ public class TicketService {
         return out;
     }
 
-    private Map<Long, LocalDateTime> seenBy(Long userId) {
-        return reads.findByUserId(userId).stream()
-                .collect(Collectors.toMap(TicketRead::getTicketId, TicketRead::getSeenAt, (a, b) -> a));
-    }
-
-    /** Something happened after this person last opened it, and not by them. */
-    private static boolean unread(Ticket t, Long userId, Map<Long, LocalDateTime> seen) {
-        if (Objects.equals(t.getLastActivityBy(), userId)) {
-            return false;
+    /**
+     * The tickets among these with an entry by someone else after the newest one this person has
+     * seen. By entry id, not by time: a note written in the same second as a "seen" is still new.
+     */
+    private Set<Long> unreadOf(List<Ticket> list, Long userId) {
+        if (list.isEmpty()) {
+            return Set.of();
         }
-        LocalDateTime at = seen.get(t.getId());
-        return at == null || t.getLastActivityAt().isAfter(at);
+        Map<Long, Long> seen = reads.findByUserId(userId).stream()
+                .collect(Collectors.toMap(TicketRead::getTicketId, TicketRead::getLastEntryId, Math::max));
+        Set<Long> out = new HashSet<>();
+        for (Object[] r : entries.newestByOthers(list.stream().map(Ticket::getId).toList(), userId)) {
+            Long ticketId = ((Number) r[0]).longValue();
+            long newest = ((Number) r[1]).longValue();
+            Long upTo = seen.get(ticketId);
+            if (upTo == null || newest > upTo) {
+                out.add(ticketId);
+            }
+        }
+        return out;
     }
 
     // ------------------------------------------------------------------------------------ reading
@@ -122,7 +130,7 @@ public class TicketService {
         boolean all = seesAll(user);
         List<Ticket> found = all ? tickets.findAllByOrderByLastActivityAtDesc()
                 : tickets.findByRaisedByOrderByLastActivityAtDesc(user.getId());
-        Map<Long, LocalDateTime> seen = seenBy(user.getId());
+        Set<Long> unread = unreadOf(found.stream().filter(t -> involved(t, user)).toList(), user.getId());
         Set<Long> people = new HashSet<>();
         found.forEach(t -> {
             people.add(t.getRaisedBy());
@@ -133,7 +141,7 @@ public class TicketService {
         List<Row> rows = found.stream().map(t -> new Row(t.getId(), t.getKind(), t.getTitle(), t.getPriority(),
                 t.getStatus(), t.getClosedHow(), t.getRaisedBy(), who.get(t.getRaisedBy()), t.getCreatedAt(),
                 t.getLastActivityAt(), who.get(t.getLastActivityBy()), notes.getOrDefault(t.getId(), 0),
-                involved(t, user) && unread(t, user.getId(), seen))).toList();
+                unread.contains(t.getId()))).toList();
         return ApiResponse.success(new ListPage(admin(user), all, rows));
     }
 
@@ -184,8 +192,8 @@ public class TicketService {
     public ApiResponse<Feed> feed(UserPrincipal user) {
         List<Ticket> mine = admin(user) ? tickets.findAllByOrderByLastActivityAtDesc()
                 : tickets.findByRaisedByOrderByLastActivityAtDesc(user.getId());
-        Map<Long, LocalDateTime> seen = seenBy(user.getId());
-        List<Ticket> fresh = mine.stream().filter(t -> unread(t, user.getId(), seen)).toList();
+        Set<Long> unread = unreadOf(mine, user.getId());
+        List<Ticket> fresh = mine.stream().filter(t -> unread.contains(t.getId())).toList();
         List<Ticket> shown = fresh.stream().limit(FEED_MAX).toList();
         Map<Long, String> who = names(shown.stream().map(Ticket::getLastActivityBy).toList());
         Map<Long, String> lastAction = new HashMap<>();
@@ -200,26 +208,35 @@ public class TicketService {
         return ApiResponse.success(new Feed(fresh.size(), items));
     }
 
-    /** Opened: everything up to now is no longer new to this person. */
+    /**
+     * Opened: the timeline up to the entry the screen showed ({@code upTo}) is no longer new to this
+     * person. Without it, up to the newest entry. Never past the newest, and never backwards.
+     */
     @Transactional
-    public ApiResponse<Boolean> seen(UserPrincipal user, Long id) {
+    public ApiResponse<Boolean> seen(UserPrincipal user, Long id, Long upTo) {
         Ticket t = id == null ? null : tickets.findById(id).orElse(null);
         if (t == null || !visible(t, user)) {
             return ApiResponse.error(TicketRules.NOT_FOUND);
         }
-        reads.markSeen(t.getId(), user.getId(), now());
+        Long newest = entries.newestId(t.getId());
+        if (newest == null) {
+            return ApiResponse.success(false);
+        }
+        long entry = upTo == null || upTo <= 0 ? newest : Math.min(upTo, newest);
+        reads.markSeen(t.getId(), user.getId(), entry, now());
         return ApiResponse.success(true);
     }
 
     /** A screenshot or voice message, for whoever may see its ticket; null when not found or not theirs. */
     @Transactional(readOnly = true)
     public TicketAttachment file(UserPrincipal user, Long attachmentId) {
-        TicketAttachment a = attachmentId == null ? null : attachments.findById(attachmentId).orElse(null);
-        if (a == null) {
+        // Who may see it is decided before the file itself is read from the database.
+        Long ticketId = attachmentId == null ? null : attachments.findTicketId(attachmentId).orElse(null);
+        Ticket t = ticketId == null ? null : tickets.findById(ticketId).orElse(null);
+        if (t == null || !visible(t, user)) {
             return null;
         }
-        Ticket t = tickets.findById(a.getTicketId()).orElse(null);
-        return t != null && visible(t, user) ? a : null;
+        return attachments.findById(attachmentId).orElse(null);
     }
 
     // ------------------------------------------------------------------------------------ writing
@@ -313,7 +330,6 @@ public class TicketService {
         t.setUpdatedAt(at);
         t = tickets.save(t);
         addEntry(t, user.getId(), TicketRules.RAISED, null, TicketRules.NEW, text, uploads, at);
-        reads.markSeen(t.getId(), user.getId(), at);
         return ApiResponse.success(detail(t, user));
     }
 
@@ -363,8 +379,9 @@ public class TicketService {
         t.setLastActivityBy(user.getId());
         t.setUpdatedAt(at);
         tickets.save(t);
+        // Their own entry is never news to them; what others wrote before it stays new until the
+        // screen, showing it, marks it seen.
         addEntry(t, user.getId(), a, to == null ? null : from, to, text, uploads, at);
-        reads.markSeen(t.getId(), user.getId(), at);
         return ApiResponse.success(detail(t, user));
     }
 

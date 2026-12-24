@@ -108,9 +108,12 @@ public class TicketController {
         return respond(service.get(user, id));
     }
 
+    /** Seen up to the timeline entry the screen showed ({@code upTo}); without it, up to the newest. */
     @PutMapping("/{id}/seen")
-    public ResponseEntity<ApiResponse<Boolean>> seen(@PathVariable Long id, @AuthenticationPrincipal UserPrincipal user) {
-        return respond(service.seen(user, id));
+    public ResponseEntity<ApiResponse<Boolean>> seen(@PathVariable Long id,
+                                                     @RequestParam(value = "upTo", required = false) Long upTo,
+                                                     @AuthenticationPrincipal UserPrincipal user) {
+        return respond(service.seen(user, id, upTo));
     }
 
     /**

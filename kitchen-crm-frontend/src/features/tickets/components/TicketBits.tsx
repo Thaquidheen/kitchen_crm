@@ -1,5 +1,5 @@
 /** Small pieces shared by the Tickets screens: status and kind pills, and saved screenshots and voice messages. */
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Bug, Lightbulb, X } from 'lucide-react';
 import { useGetTicketFileQuery } from '../ticketsAPI';
 import { clock, KIND_LABEL, KIND_ST, STATUS_LABEL, STATUS_ST } from '../ticketRules';
@@ -31,17 +31,26 @@ export function KindPill({ kind }: { kind: TicketKind }) {
 function SavedImage({ file, index }: { file: TicketAttachment; index: number }) {
   const { data, isError } = useGetTicketFileQuery(file.id);
   const [open, setOpen] = useState(false);
+  const opener = useRef<HTMLButtonElement>(null);
+  const closer = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     if (!open) {return undefined;}
+    // Keyboard focus goes to the viewer's close button, and back to the thumbnail after.
+    const back = opener.current;
+    closer.current?.focus();
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {setOpen(false);}
     };
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      back?.focus();
+    };
   }, [open]);
   return (
     <>
       <button
+        ref={opener}
         type="button"
         onClick={() => data && setOpen(true)}
         className="w-[96px] h-[96px] rounded-[10px] overflow-hidden border border-background-600 bg-background-900 flex items-center justify-center"
@@ -64,6 +73,7 @@ function SavedImage({ file, index }: { file: TicketAttachment; index: number }) 
         >
           <img src={data} alt={`Screenshot ${index + 1}`} className="max-w-full max-h-full object-contain rounded-[8px]" />
           <button
+            ref={closer}
             type="button"
             onClick={() => setOpen(false)}
             className="absolute top-3 right-3 w-[38px] h-[38px] rounded-full flex items-center justify-center"
@@ -78,12 +88,36 @@ function SavedImage({ file, index }: { file: TicketAttachment; index: number }) 
   );
 }
 
+/**
+ * A saved voice message. The player gets a blob address made from the fetched file: Safari on an
+ * iPhone does not play or seek long data: addresses reliably. Freed when it leaves the screen.
+ */
 function SavedVoice({ file }: { file: TicketAttachment }) {
   const { data, isError } = useGetTicketFileQuery(file.id);
+  const [url, setUrl] = useState<string | null>(null);
+  useEffect(() => {
+    if (!data) {return undefined;}
+    let made: string | null = null;
+    let alive = true;
+    void fetch(data)
+      .then((r) => r.blob())
+      .then((b) => {
+        if (!alive) {return;}
+        made = URL.createObjectURL(b);
+        setUrl(made);
+      })
+      .catch(() => {
+        if (alive) {setUrl(data);}
+      });
+    return () => {
+      alive = false;
+      if (made) {URL.revokeObjectURL(made);}
+    };
+  }, [data]);
   return (
     <div className="flex items-center gap-2 max-w-full">
-      {data ? (
-        <audio controls src={data} preload="metadata" className="h-[36px] min-w-0 flex-1 max-w-[320px]" />
+      {url ? (
+        <audio controls src={url} preload="metadata" className="h-[36px] min-w-0 flex-1 max-w-[320px]" />
       ) : (
         <span className="text-[12px] text-text-500">{isError ? 'Voice message not available' : 'Loading voice message…'}</span>
       )}

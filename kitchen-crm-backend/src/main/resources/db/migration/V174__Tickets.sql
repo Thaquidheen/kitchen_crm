@@ -63,12 +63,14 @@ CREATE TABLE ticket_attachments (
     CONSTRAINT fk_ticket_attachments_entry FOREIGN KEY (entry_id) REFERENCES ticket_entries (id) ON DELETE CASCADE
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci;
 
--- When each person last opened a ticket: what happened after that is new to them (the bell).
+-- The newest timeline entry each person has seen on a ticket: entries by others after it are new
+-- to them (the bell). An entry id, not a time: two things in the same second stay apart.
 CREATE TABLE ticket_reads (
-    id        BIGINT   NOT NULL AUTO_INCREMENT,
-    ticket_id BIGINT   NOT NULL,
-    user_id   BIGINT   NOT NULL,
-    seen_at   DATETIME NOT NULL,
+    id            BIGINT   NOT NULL AUTO_INCREMENT,
+    ticket_id     BIGINT   NOT NULL,
+    user_id       BIGINT   NOT NULL,
+    last_entry_id BIGINT   NOT NULL,
+    seen_at       DATETIME NOT NULL,
     PRIMARY KEY (id),
     UNIQUE KEY uk_ticket_reads (ticket_id, user_id),
     INDEX idx_ticket_reads_user (user_id),

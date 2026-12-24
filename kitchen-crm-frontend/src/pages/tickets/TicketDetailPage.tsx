@@ -235,13 +235,14 @@ export default function TicketDetailPage() {
   const { data: t, isLoading, isError, error } = useGetTicketQuery(id, { skip: !valid, pollingInterval: 60000 });
   const [markSeen] = useMarkTicketSeenMutation();
 
-  // Opened: what is in it now is no longer new (again whenever something new arrives).
-  const lastAt = t?.lastActivityAt;
+  // Opened: what the timeline shows is no longer new (again whenever a newer entry arrives). Up
+  // to the newest entry shown, so a note written meanwhile stays new until it is on screen.
+  const lastEntryId = t?.entries.length ? t.entries[t.entries.length - 1].id : undefined;
   useEffect(() => {
-    if (valid && lastAt) {
-      void markSeen(id);
+    if (valid && lastEntryId) {
+      void markSeen({ id, upTo: lastEntryId });
     }
-  }, [valid, id, lastAt, markSeen]);
+  }, [valid, id, lastEntryId, markSeen]);
 
   const back = (
     <button
@@ -298,9 +299,9 @@ export default function TicketDetailPage() {
             Raised by {t.mine ? 'you' : (t.raisedByName ?? 'someone')}, {fmtReminderDateTime(t.createdAt)}
           </span>
           {t.page && (
-            <span className="inline-flex items-center gap-1 break-words">
-              <MapPin size={12} />
-              {t.page}
+            <span className="inline-flex items-start gap-1 min-w-0 max-w-full">
+              <MapPin size={12} className="mt-[3px] shrink-0" />
+              <span className="min-w-0 [overflow-wrap:anywhere]">{t.page}</span>
             </span>
           )}
         </div>

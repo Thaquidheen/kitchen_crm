@@ -54,11 +54,11 @@ export function TicketFilesInput({ files, disabled }: { files: TicketFilesState;
             type="button"
             className={smallBtn}
             onClick={() => void voice.start()}
-            disabled={disabled}
+            disabled={disabled || voice.starting}
             aria-label={voice.voice ? 'Record the voice message again' : 'Record a voice message'}
           >
             <Mic size={15} />
-            {voice.voice ? 'Record again' : 'Voice message'}
+            {voice.starting ? 'Starting…' : voice.voice ? 'Record again' : 'Voice message'}
           </button>
         )}
         <span className="text-[11.5px] text-text-500 hidden sm:inline">You can also paste a screenshot (Ctrl+V).</span>

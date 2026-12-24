@@ -29,14 +29,12 @@ function TicketCard({ row, showRaiser }: { row: TicketRow; showRaiser: boolean }
     >
       <div className="flex items-start gap-2">
         {row.unread && (
-          <span
-            className="mt-[7px] w-[8px] h-[8px] rounded-full bg-primary-600 shrink-0"
-            aria-label="Something new"
-            title="Something new"
-          />
+          <span className="mt-[7px] w-[8px] h-[8px] rounded-full bg-primary-600 shrink-0" title="Something new">
+            <span className="sr-only">Something new.</span>
+          </span>
         )}
         <div className="min-w-0 flex-1">
-          <div className={`text-[13.5px] text-text-900 break-words ${row.unread ? 'font-semibold' : 'font-medium'}`}>
+          <div className={`text-[13.5px] text-text-900 [overflow-wrap:anywhere] ${row.unread ? 'font-semibold' : 'font-medium'}`}>
             <span className="text-text-500 tabular-nums">#{row.id}</span> {row.title}
           </div>
           <div className="mt-1.5 flex flex-wrap items-center gap-1.5">

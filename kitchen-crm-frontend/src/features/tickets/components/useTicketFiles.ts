@@ -39,7 +39,13 @@ export function useTicketFiles() {
           toast.error((e as Error).message || 'That picture could not be added');
         }
       }
-      setImages((old) => [...old, ...added].slice(0, IMAGES_MAX));
+      // Two adds at once (a paste while pictures are still being prepared) can overshoot: what
+      // does not fit is let go, its preview freed.
+      setImages((old) => {
+        const all = [...old, ...added];
+        all.slice(IMAGES_MAX).forEach((p) => URL.revokeObjectURL(p.url));
+        return all.slice(0, IMAGES_MAX);
+      });
     } finally {
       setBusy(false);
     }

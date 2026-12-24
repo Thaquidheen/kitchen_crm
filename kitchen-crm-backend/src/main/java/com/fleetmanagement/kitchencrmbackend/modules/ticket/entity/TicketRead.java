@@ -12,7 +12,7 @@ import lombok.Setter;
 
 import java.time.LocalDateTime;
 
-/** When a person last opened a ticket: what others did after that is new to them. */
+/** The newest timeline entry a person has seen on a ticket: entries by others after it are new to them. */
 @Entity
 @Table(name = "ticket_reads")
 @Getter
@@ -29,6 +29,9 @@ public class TicketRead {
 
     @Column(name = "user_id", nullable = false)
     private Long userId;
+
+    @Column(name = "last_entry_id", nullable = false)
+    private Long lastEntryId;
 
     @Column(name = "seen_at", nullable = false)
     private LocalDateTime seenAt;

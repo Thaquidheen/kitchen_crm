@@ -86,7 +86,8 @@ export const ticketsAPI = api.injectEndpoints({
           // The screen shows the error.
         }
       },
-      invalidatesTags: [LIST],
+      // Refused (someone else moved it meanwhile): read the ticket again, so the buttons match.
+      invalidatesTags: (_r, error, { id }) => (error ? [LIST, one(id)] : [LIST]),
     }),
     classifyTicket: builder.mutation<TicketDetail, { id: number; kind?: TicketKind; priority?: TicketPriority }>({
       query: ({ id, ...body }) => ({ url: `/tickets/${id}`, method: 'PUT', body }),
@@ -101,8 +102,9 @@ export const ticketsAPI = api.injectEndpoints({
       },
       invalidatesTags: [LIST],
     }),
-    markTicketSeen: builder.mutation<boolean, number>({
-      query: (id) => ({ url: `/tickets/${id}/seen`, method: 'PUT' }),
+    /** Seen up to the newest timeline entry the screen shows. */
+    markTicketSeen: builder.mutation<boolean, { id: number; upTo: number }>({
+      query: ({ id, upTo }) => ({ url: `/tickets/${id}/seen`, method: 'PUT', params: { upTo } }),
       transformResponse: unwrap<boolean>('Could not mark the ticket as read'),
       invalidatesTags: [LIST],
     }),
