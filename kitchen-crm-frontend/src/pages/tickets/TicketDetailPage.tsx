@@ -164,7 +164,7 @@ function Composer({ ticket }: { ticket: TicketDetail }) {
               }
               style={s === 'REOPEN' || s === 'CLOSE' ? { color: s === 'REOPEN' ? 'var(--st-lost-fg)' : undefined } : undefined}
             >
-              {pending === s ? 'Saving…' : ACTION_BUTTON[s]}
+              {pending === s ? 'Saving…' : s === 'REOPEN' && !ticket.mine ? 'Reopen' : ACTION_BUTTON[s]}
             </button>
           ))}
           {canNote && (

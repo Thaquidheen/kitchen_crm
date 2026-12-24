@@ -25,9 +25,4 @@ public interface TicketEntryRepository extends JpaRepository<TicketEntry, Long> 
     /** The newest entry of a ticket, or null when it has none. */
     @Query("SELECT MAX(e.id) FROM TicketEntry e WHERE e.ticketId = :ticketId")
     Long newestId(@Param("ticketId") Long ticketId);
-
-    /** [ticket id, action of its newest entry] for each of these tickets. */
-    @Query("SELECT e.ticketId, e.action FROM TicketEntry e WHERE e.id IN "
-            + "(SELECT MAX(x.id) FROM TicketEntry x WHERE x.ticketId IN :ids GROUP BY x.ticketId)")
-    List<Object[]> lastActions(@Param("ids") Collection<Long> ids);
 }

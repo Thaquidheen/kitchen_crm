@@ -106,18 +106,23 @@ public class TicketService {
      * seen. By entry id, not by time: a note written in the same second as a "seen" is still new.
      */
     private Set<Long> unreadOf(List<Ticket> list, Long userId) {
+        return newsOf(list, userId).keySet();
+    }
+
+    /** For each ticket with news: the id of its newest entry by someone else. */
+    private Map<Long, Long> newsOf(List<Ticket> list, Long userId) {
         if (list.isEmpty()) {
-            return Set.of();
+            return Map.of();
         }
         Map<Long, Long> seen = reads.findByUserId(userId).stream()
                 .collect(Collectors.toMap(TicketRead::getTicketId, TicketRead::getLastEntryId, Math::max));
-        Set<Long> out = new HashSet<>();
+        Map<Long, Long> out = new HashMap<>();
         for (Object[] r : entries.newestByOthers(list.stream().map(Ticket::getId).toList(), userId)) {
             Long ticketId = ((Number) r[0]).longValue();
             long newest = ((Number) r[1]).longValue();
             Long upTo = seen.get(ticketId);
             if (upTo == null || newest > upTo) {
-                out.add(ticketId);
+                out.put(ticketId, newest);
             }
         }
         return out;
@@ -187,24 +192,29 @@ public class TicketService {
                 t.getLastActivityAt(), mine, admin, TicketRules.allowed(t.getStatus(), admin, mine), list);
     }
 
-    /** The bell: tickets this person follows with something new from someone else, newest first. */
+    /**
+     * The bell: tickets this person follows with something new from someone else. Each line tells
+     * the newest thing someone else did (not their own last step), newest first.
+     */
     @Transactional(readOnly = true)
     public ApiResponse<Feed> feed(UserPrincipal user) {
         List<Ticket> mine = admin(user) ? tickets.findAllByOrderByLastActivityAtDesc()
                 : tickets.findByRaisedByOrderByLastActivityAtDesc(user.getId());
-        Set<Long> unread = unreadOf(mine, user.getId());
-        List<Ticket> fresh = mine.stream().filter(t -> unread.contains(t.getId())).toList();
-        List<Ticket> shown = fresh.stream().limit(FEED_MAX).toList();
-        Map<Long, String> who = names(shown.stream().map(Ticket::getLastActivityBy).toList());
-        Map<Long, String> lastAction = new HashMap<>();
-        if (!shown.isEmpty()) {
-            for (Object[] r : entries.lastActions(shown.stream().map(Ticket::getId).toList())) {
-                lastAction.put(((Number) r[0]).longValue(), (String) r[1]);
-            }
+        Map<Long, Long> news = newsOf(mine, user.getId());
+        Map<Long, TicketEntry> newest = new HashMap<>();
+        for (TicketEntry e : entries.findAllById(news.values())) {
+            newest.put(e.getTicketId(), e);
         }
-        List<FeedItem> items = shown.stream().map(t -> new FeedItem(t.getId(), t.getKind(), t.getTitle(),
-                t.getStatus(), lastAction.get(t.getId()), who.get(t.getLastActivityBy()), t.getLastActivityAt(),
-                Objects.equals(t.getRaisedBy(), user.getId()))).toList();
+        List<Ticket> fresh = mine.stream().filter(t -> newest.containsKey(t.getId()))
+                .sorted((a, b) -> newest.get(b.getId()).getId().compareTo(newest.get(a.getId()).getId()))
+                .toList();
+        List<Ticket> shown = fresh.stream().limit(FEED_MAX).toList();
+        Map<Long, String> who = names(shown.stream().map(t -> newest.get(t.getId()).getAuthorId()).toList());
+        List<FeedItem> items = shown.stream().map(t -> {
+            TicketEntry e = newest.get(t.getId());
+            return new FeedItem(t.getId(), t.getKind(), t.getTitle(), t.getStatus(), e.getAction(),
+                    who.get(e.getAuthorId()), e.getCreatedAt(), Objects.equals(t.getRaisedBy(), user.getId()));
+        }).toList();
         return ApiResponse.success(new Feed(fresh.size(), items));
     }
 
