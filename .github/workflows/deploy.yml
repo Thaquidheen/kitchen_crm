@@ -5,6 +5,14 @@ on:
     branches: [main]
   workflow_dispatch:
 
+# One deploy at a time. Two merges seconds apart used to run two deploys on the server at once;
+# they clashed while swapping containers (2026-12-23). Now a second one waits for the first to
+# finish. A running deploy is never cancelled. If a third arrives while one waits, GitHub drops
+# the waiting one ("cancelled"): nothing is lost, as each deploy pulls the newest main.
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
 jobs:
   deploy:
     runs-on: ubuntu-latest
