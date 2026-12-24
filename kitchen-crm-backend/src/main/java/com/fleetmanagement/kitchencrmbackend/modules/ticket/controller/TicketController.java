@@ -32,6 +32,9 @@ import java.util.Map;
 /**
  * Tickets. Everything here needs "Report problems and ideas" (PermissionInterceptor); who may see
  * or move which ticket is decided in {@link TicketService}. Literal paths before /{id}.
+ *
+ * <p>The two POSTs take a form (multipart) but do not insist on one: a request with no form at all
+ * reaches the same checks and gets their words ("write something…"), not a type error.
  */
 @RestController
 @RequestMapping("/api/v1/tickets")
@@ -83,7 +86,7 @@ public class TicketController {
     }
 
     /** Raise a ticket: form fields plus up to six screenshots ("images") and one voice message ("audio"). */
-    @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @PostMapping
     public ResponseEntity<ApiResponse<Detail>> raise(@RequestParam(value = "kind", required = false) String kind,
                                                      @RequestParam(value = "title", required = false) String title,
                                                      @RequestParam(value = "page", required = false) String page,
@@ -114,7 +117,7 @@ public class TicketController {
      * A note, or a step (START, SEND_TO_VERIFY, VERIFY, REOPEN, CLOSE) with an optional note, plus
      * screenshots and a voice message. No action means a plain note.
      */
-    @PostMapping(value = "/{id}/entries", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @PostMapping("/{id}/entries")
     public ResponseEntity<ApiResponse<Detail>> act(@PathVariable Long id,
                                                    @RequestParam(value = "action", required = false) String action,
                                                    @RequestParam(value = "body", required = false) String body,
