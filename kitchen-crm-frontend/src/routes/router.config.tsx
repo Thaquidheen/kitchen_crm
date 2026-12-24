@@ -51,6 +51,9 @@ import ArchitectsPage from '../pages/architects/ArchitectsPage';
 import StaffPage from '../pages/staff/StaffPage';
 import PermissionsPage from '../pages/permissions/PermissionsPage';
 import AttendancePage from '../pages/attendance/AttendancePage';
+import TicketsPage from '../pages/tickets/TicketsPage';
+import NewTicketPage from '../pages/tickets/NewTicketPage';
+import TicketDetailPage from '../pages/tickets/TicketDetailPage';
 
 // Site measurement / laser meter
 import SiteMeasurementPage from '../pages/site-measurement/SiteMeasurementPage';
@@ -217,6 +220,20 @@ const routes = [
           {
             path: ROUTES.ATTENDANCE,
             element: <AttendancePage />,
+          },
+
+          // Tickets (everyone with "Report problems and ideas"; the server decides which they see)
+          {
+            path: ROUTES.TICKETS,
+            element: <TicketsPage />,
+          },
+          {
+            path: ROUTES.TICKET_NEW,
+            element: <NewTicketPage />,
+          },
+          {
+            path: ROUTES.TICKET_DETAIL,
+            element: <TicketDetailPage />,
           },
 
           // Component Showcases (dev only)

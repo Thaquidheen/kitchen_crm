@@ -21,6 +21,7 @@ import {
   Building2,
   IdCard,
   ShieldCheck,
+  LifeBuoy,
   Refrigerator,
   BellRing,
   Ruler,
@@ -117,6 +118,7 @@ const navGroups: NavGroup[] = [
   {
     label: 'System',
     items: [
+      { label: 'Tickets', path: ROUTES.TICKETS, icon: <LifeBuoy size={18} />, permission: 'tickets.raise' },
       { label: 'Permissions', path: ROUTES.PERMISSIONS, icon: <ShieldCheck size={18} />, adminOnly: true },
       { label: 'Settings', path: ROUTES.SETTINGS, icon: <Settings size={18} />, adminOnly: true },
     ],

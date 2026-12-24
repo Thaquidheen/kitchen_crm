@@ -322,6 +322,10 @@ public class UserServiceImpl implements UserService {
             long todos = countRefs("SELECT COUNT(*) FROM admin_todos WHERE user_id = ?1", id);
             if (todos > 0) blockers.add(todos + (todos == 1 ? " to-do" : " to-dos"));
 
+            // Every ticket they raised has its first entry by them, so the entries count both.
+            long ticketEntries = countRefs("SELECT COUNT(*) FROM ticket_entries WHERE author_id = ?1", id);
+            if (ticketEntries > 0) blockers.add(ticketEntries + (ticketEntries == 1 ? " ticket entry" : " ticket entries"));
+
             if (!blockers.isEmpty()) {
                 return ApiResponse.error(
                         user.getName() + " still owns " + String.join(", ", blockers)
