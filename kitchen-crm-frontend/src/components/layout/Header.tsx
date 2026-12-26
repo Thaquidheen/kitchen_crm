@@ -3,8 +3,8 @@
  * HOCH ERP topbar: global search, day/night toggle, reminder notifications, user chip.
  */
 
-import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useEffect, useState } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { Search, Settings, LogOut, KeyRound, Menu, Sun, Moon, ChevronDown, X } from 'lucide-react';
 import { useAppSelector, useAppDispatch } from '../../app/hooks';
 import { logout } from '../../features/auth/authSlice';
@@ -25,6 +25,21 @@ import toast from 'react-hot-toast';
  * Deliberately not a secret — the passphrase is the secret, and it is verified server-side.
  */
 const UNLOCK_PREFIX = '#';
+/** Some phone keyboards type the full-width sign: it counts too, so a phrase never becomes a search. */
+const isUnlockAttempt = (typed: string) => typed.startsWith(UNLOCK_PREFIX) || typed.startsWith('＃');
+
+/** Below Tailwind's sm: the top bar has no room for the day/night switch, so the account menu holds it. */
+function useNarrowScreen(): boolean {
+  const query = '(max-width: 639px)';
+  const [narrow, setNarrow] = useState(() => typeof window !== 'undefined' && window.matchMedia(query).matches);
+  useEffect(() => {
+    const m = window.matchMedia(query);
+    const on = () => setNarrow(m.matches);
+    m.addEventListener('change', on);
+    return () => m.removeEventListener('change', on);
+  }, []);
+  return narrow;
+}
 
 export interface HeaderProps {
   onMenuClick?: () => void;
@@ -43,6 +58,13 @@ export const Header = ({ onMenuClick, showMenuButton = false }: HeaderProps) => 
   /** On a phone the search opens across the top bar from its button. */
   const [phoneSearchOpen, setPhoneSearchOpen] = useState(false);
   const { can } = usePermissions();
+  const canSearch = can('customers.view');
+  const narrow = useNarrowScreen();
+  const { pathname } = useLocation();
+  // Another page opened (a link in the page, the menu): the phone search closes.
+  useEffect(() => {
+    setPhoneSearchOpen(false);
+  }, [pathname]);
 
   const isDay = currentTheme?.type === 'light';
 
@@ -57,16 +79,19 @@ export const Header = ({ onMenuClick, showMenuButton = false }: HeaderProps) => 
   const handleSearchKey = async (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.key === 'Escape') {
       setPhoneSearchOpen(false);
+      setSearchDraft('');
       return;
     }
     if (e.key !== 'Enter') return;
     const typed = searchDraft.trim();
     // An ordinary search opens the Customers list searched for it (name, phone, email, address).
-    if (typed && !typed.startsWith(UNLOCK_PREFIX)) {
-      if (can('customers.view')) {
+    // The text goes with the page change, never into the address: it stays out of the browser's
+    // history and the server's address logs.
+    if (typed && !isUnlockAttempt(typed)) {
+      if (canSearch) {
         setSearchDraft('');
         setPhoneSearchOpen(false);
-        navigate(`${ROUTES.CUSTOMERS}?search=${encodeURIComponent(typed)}`);
+        navigate(ROUTES.CUSTOMERS, { state: { search: typed } });
       }
       return;
     }
@@ -75,14 +100,15 @@ export const Header = ({ onMenuClick, showMenuButton = false }: HeaderProps) => 
     // number, an invoice no. — would each burn an unlock attempt and lock the owner out for ten
     // minutes. The marker is not a secret and adds nothing to the concealment; it exists purely so
     // normal typing never reaches the throttle.
-    if (!typed.startsWith(UNLOCK_PREFIX)) return;
-    const phrase = typed.slice(UNLOCK_PREFIX.length).trim();
+    if (!isUnlockAttempt(typed)) return;
+    const phrase = typed.slice(1).trim();
     setSearchDraft('');
     if (!phrase) return;
     try {
       const res = await unlockReporting({ passphrase: phrase }).unwrap();
       if (res?.success && res.data?.key) {
         dispatch(unlocked({ key: res.data.key, expiresInSeconds: res.data.expiresInSeconds }));
+        setPhoneSearchOpen(false);
         navigate(ROUTES.FINANCE);
       }
     } catch {
@@ -109,11 +135,15 @@ export const Header = ({ onMenuClick, showMenuButton = false }: HeaderProps) => 
       onClick: () => setChangePasswordOpen(true),
     },
     // On a phone the day/night switch lives here: the top bar has no room for it next to the search.
-    {
-      label: isDay ? 'Night mode' : 'Day mode',
-      icon: isDay ? <Moon size={16} /> : <Sun size={16} />,
-      onClick: () => dispatch(setTheme(isDay ? 'hoch-night' : 'hoch-day')),
-    },
+    ...(narrow
+      ? [
+          {
+            label: isDay ? 'Night mode' : 'Day mode',
+            icon: isDay ? <Moon size={16} /> : <Sun size={16} />,
+            onClick: () => dispatch(setTheme(isDay ? 'hoch-night' : 'hoch-day')),
+          },
+        ]
+      : []),
     { label: 'Settings', icon: <Settings size={16} />, onClick: () => navigate(ROUTES.SETTINGS) },
     { label: 'Logout', icon: <LogOut size={16} />, onClick: handleLogout, danger: true },
   ];
@@ -154,6 +184,8 @@ export const Header = ({ onMenuClick, showMenuButton = false }: HeaderProps) => 
           onChange={(e) => setSearchDraft(e.target.value)}
           onKeyDown={handleSearchKey}
           autoComplete="off"
+          autoCorrect="off"
+          autoCapitalize="none"
           spellCheck={false}
           enterKeyHint="search"
           aria-label="Search customers"
@@ -166,6 +198,7 @@ export const Header = ({ onMenuClick, showMenuButton = false }: HeaderProps) => 
       <button
         type="button"
         onClick={() => setPhoneSearchOpen(true)}
+        hidden={!canSearch}
         className="md:hidden p-2 rounded-lg text-text-700 hover:text-text-900 hover:bg-background-700 transition-colors"
         aria-label="Search"
       >
@@ -185,6 +218,8 @@ export const Header = ({ onMenuClick, showMenuButton = false }: HeaderProps) => 
               onChange={(e) => setSearchDraft(e.target.value)}
               onKeyDown={handleSearchKey}
               autoComplete="off"
+              autoCorrect="off"
+              autoCapitalize="none"
               spellCheck={false}
               enterKeyHint="search"
               aria-label="Search customers"
