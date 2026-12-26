@@ -278,7 +278,11 @@ export function StatusChangeModal({
       // In bulk one designer takes every design of each customer; one customer with both gets two choices.
       wardrobeDesign: toDesign && canAssign ? (isBulk ? design : many ? wardrobe : undefined) : undefined,
       planFiles: handsOverPlans ? planFiles : undefined,
-      planTypes: handsOverPlans && many ? entries.map((e) => e.type) : undefined,
+      // Only to the designs being made now: an approved design that is kept gets none.
+      planTypes:
+        handsOverPlans && many
+          ? entries.filter((e) => !isApproved(e) || (canAssign && !!pickFor(e.type).designerId)).map((e) => e.type)
+          : undefined,
       designFiles: uploadsDesign ? designFiles : undefined,
       designProjectType: uploadsDesign && many ? focusType : undefined,
       approveQuotationId: chosenApproveId ?? undefined,
@@ -494,7 +498,9 @@ export function StatusChangeModal({
             </p>
             <PlanDocumentsField files={planFiles} onChange={setPlanFiles} disabled={isSubmitting} />
             {planFiles.length > 0 && (
-              <p className="m-0 text-[11.5px] text-text-600">The plan documents are added to both designs.</p>
+              <p className="m-0 text-[11.5px] text-text-600">
+                The plan documents are added to each design being made (not to an approved design you keep).
+              </p>
             )}
           </div>
         )}

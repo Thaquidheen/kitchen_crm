@@ -104,6 +104,14 @@ public interface DesignJobService {
      */
     String checkReopenTypes(Customer customer, java.util.Collection<String> types);
 
+    /**
+     * The customer's project types were saved. A type they no longer have: its designs become the
+     * remaining type when that is their only one and it has no design yet (a correction, such as
+     * Kitchen to Wardrobe); otherwise an open design of it is cancelled (it leaves the designer's
+     * queue). Nothing happens when the types did not change.
+     */
+    void projectTypesChanged(Customer customer, String previousProjectTypes);
+
     /** The admin corrects which project type a design is for (KITCHEN / WARDROBE). */
     ApiResponse<DesignJobDto> setProjectType(Long jobId, String projectType);
 

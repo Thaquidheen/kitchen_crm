@@ -608,6 +608,44 @@ public class DesignJobServiceImpl implements DesignJobService {
     }
 
     @Override
+    public void projectTypesChanged(Customer customer, String previousProjectTypes) {
+        if (customer == null) {
+            return;
+        }
+        List<String> before = DesignTypes.typesOf(previousProjectTypes);
+        List<String> now = typesOf(customer);
+        if (before.equals(now)) {
+            return;
+        }
+        List<DesignPhase> all = jobRepository.findByCustomerNewestFirst(customer.getId());
+        for (String removed : before) {
+            if (now.contains(removed)) {
+                continue;
+            }
+            List<DesignPhase> ofRemoved = all.stream()
+                    .filter(j -> removed.equals(DesignTypes.typeOf(j.getProjectType(), before))).toList();
+            if (ofRemoved.isEmpty()) {
+                continue;
+            }
+            boolean noDesignOfTheOther = now.size() == 1 && all.stream()
+                    .noneMatch(j -> now.get(0).equals(DesignTypes.typeOf(j.getProjectType(), before)));
+            for (DesignPhase j : ofRemoved) {
+                if (noDesignOfTheOther) {
+                    // Their designs were for the customer as a whole: they become the remaining type.
+                    j.setProjectType(now.get(0));
+                } else {
+                    j.setProjectType(removed); // keep what it was, even for a design that had none
+                    if (OPEN.contains(status(j))) {
+                        j.setDesignStatus(DesignStatus.CANCELLED);
+                        j.setDesignerSeenAt(null); // the designer is told: it leaves their list
+                    }
+                }
+                jobRepository.save(j);
+            }
+        }
+    }
+
+    @Override
     public ApiResponse<DesignJobDto> setProjectType(Long jobId, String projectType) {
         DesignPhase job = jobRepository.findById(jobId).orElse(null);
         if (job == null) {
@@ -1433,16 +1471,27 @@ public class DesignJobServiceImpl implements DesignJobService {
         return latestOf(jobRepository.findByCustomerNewestFirst(customer.getId()), customer, type);
     }
 
-    /** The newest of these jobs (one customer's) that is of this type. */
+    /**
+     * The newest of these jobs (one customer's) that is of this type. A cancelled one counts only when
+     * there is nothing else: a design moved onto this type is not hidden behind an older cancelled one.
+     */
     private static DesignPhase latestOf(List<DesignPhase> jobs, Customer customer, String type) {
         List<String> types = typesOf(customer);
         DesignPhase best = null;
+        DesignPhase bestCancelled = null;
         for (DesignPhase j : jobs) {
-            if (type.equals(DesignTypes.typeOf(j.getProjectType(), types)) && (best == null || j.getId() > best.getId())) {
+            if (!type.equals(DesignTypes.typeOf(j.getProjectType(), types))) {
+                continue;
+            }
+            if (status(j) == DesignStatus.CANCELLED) {
+                if (bestCancelled == null || j.getId() > bestCancelled.getId()) {
+                    bestCancelled = j;
+                }
+            } else if (best == null || j.getId() > best.getId()) {
                 best = j;
             }
         }
-        return best;
+        return best != null ? best : bestCancelled;
     }
 
     /** The customer's newest design of each of their types, Kitchen first; a type with none is left out. */

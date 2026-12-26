@@ -104,11 +104,17 @@ export function useCustomerStatusChange() {
           // A customer with Kitchen and Wardrobe gets them on both designs.
           const types: Array<DesignProjectType | undefined> = extras?.planTypes?.length ? extras.planTypes : [undefined];
           for (const projectType of types) {
-            await uploadPlanDocuments({ customerId, projectType, files: planFiles }).unwrap();
+            try {
+              await uploadPlanDocuments({ customerId, projectType, files: planFiles }).unwrap();
+            } catch (e) {
+              // Say which design misses them: an earlier one may have them already.
+              const which = projectType && types.length > 1 ? ` to the ${projectType === 'WARDROBE' ? 'wardrobe' : 'kitchen'} design` : '';
+              throw new Error(`not added${which}: ${errMsg(e, 'upload failed')}`);
+            }
           }
         } catch (e) {
           return {
-            warning: `Status updated, but the plan documents were not added: ${errMsg(e, 'upload failed')}. Add them from the Design box on the customer's page.`,
+            warning: `Status updated, but the plan documents were ${errMsg(e, 'not added: upload failed')}. Add them from the Design box on the customer's page.`,
           };
         }
       }

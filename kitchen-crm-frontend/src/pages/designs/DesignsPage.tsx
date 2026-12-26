@@ -91,7 +91,6 @@ import {
   inTypeSwitch,
   libraryDesignRows,
   parseTypeSwitch,
-  type DesignTypeSwitch as DesignTypeSwitchValue,
 } from '@/features/design/designTypes';
 import { PlanDocumentsField } from '@/features/design/components/PlanDocumentsField';
 import { NoAccess } from '@/features/permissions/NoAccess';
@@ -556,19 +555,15 @@ const DesignsPage: React.FC = () => {
   const { data: designers = [] } = useGetDesignersQuery(undefined, { ...poll, skip: !manages });
   const { data: allUnassigned = [] } = useGetUnassignedDesignsQuery(undefined, { ...poll, skip: !manages || !mayView });
   const { data: library = [] } = useGetDesignLibraryQuery(undefined, { pollingInterval: 60000, skip: !manages || !mayView });
-  // Kitchen / Wardrobe (?type=): everything below — columns, counts, badges — follows it.
+  // Kitchen / Wardrobe (?type=). On the work board it narrows the cards like the search filters do
+  // (queues keep their real order, and dragging waits until every design is shown); the Customer
+  // designs table shows one row per design of that kind.
   const typeSwitch = parseTypeSwitch(searchParams.get('type'));
-  const jobs = useMemo(() => allJobs.filter((j) => inTypeSwitch(designTypeOf(j), typeSwitch)), [allJobs, typeSwitch]);
-  const unassigned = useMemo(
-    () => allUnassigned.filter((c) => inTypeSwitch(c.projectType ?? customerDesignTypes(c.customerProjectTypes)[0], typeSwitch)),
-    [allUnassigned, typeSwitch],
-  );
+  const typed = typeSwitch !== 'ALL';
+  const jobs = allJobs;
+  const unassigned = allUnassigned;
+  const unassignedType = (c: UnassignedDesignCustomer) => c.projectType ?? customerDesignTypes(c.customerProjectTypes)[0];
   const libraryRows = useMemo(() => libraryDesignRows(library, typeSwitch), [library, typeSwitch]);
-  const typeCounts = useMemo(() => {
-    const open = (sw: DesignTypeSwitchValue) =>
-      allJobs.filter((j) => j.status !== 'CANCELLED' && inTypeSwitch(designTypeOf(j), sw)).length;
-    return { ALL: open('ALL'), KITCHEN: open('KITCHEN'), WARDROBE: open('WARDROBE') };
-  }, [allJobs]);
 
   const openJobId = Number(searchParams.get('job') ?? 0) || null;
   const setParam = (key: string, value: string | null) => {
@@ -629,19 +624,26 @@ const DesignsPage: React.FC = () => {
 
   // Search and filters: they narrow the cards this person already sees, never add to them.
   const [filter, setFilter] = useState<BoardFilter>(NO_BOARD_FILTER);
-  const filtering = isBoardFiltered(filter);
+  const filtering = isBoardFiltered(filter) || typed;
   // Following a designer link (sidebar) shows the whole board at that designer's column.
   useEffect(() => {
     if (focusDesigner) {setFilter(NO_BOARD_FILTER);}
   }, [focusDesigner]);
-  const keepJob = useCallback((j: DesignJob) => boardJobMatches(j, filter), [filter]);
+  const keepJob = useCallback(
+    (j: DesignJob) => inTypeSwitch(designTypeOf(j), typeSwitch) && boardJobMatches(j, filter),
+    [filter, typeSwitch],
+  );
   const matches = filtering ? keepJob : undefined;
-  const reorderHint = onlyBoardSearch(filter) ? 'Clear the search to reorder' : 'Clear the filters to reorder';
+  const reorderHint = typed
+    ? 'Show all designs to reorder'
+    : onlyBoardSearch(filter)
+      ? 'Clear the search to reorder'
+      : 'Clear the filters to reorder';
   /** A column's count: "x of y" while filtered. */
   const countText = (shown: number, total: number) => (filtering ? `${shown} of ${total}` : total);
   const pick = <T,>(list: T[], keep: (item: T) => boolean): T[] => (filtering ? list.filter(keep) : list);
   const reviewShown = pick(review, keepJob);
-  const unassignedShown = pick(unassigned, (c) => boardCustomerMatches(c, filter));
+  const unassignedShown = pick(unassigned, (c) => inTypeSwitch(unassignedType(c), typeSwitch) && boardCustomerMatches(c, filter));
   const completedShown = pick(completed, keepJob);
   const closedShown = pick(closed, keepJob);
   // A designer's own queue keeps each design's place (#3 stays #3) when others are filtered out.
@@ -677,7 +679,17 @@ const DesignsPage: React.FC = () => {
   );
   const noMatch = (
     <div className={card}>
-      <NoMatch message="No design or customer here matches the search and filters." onClear={() => setFilter(NO_BOARD_FILTER)} />
+      <NoMatch
+        message={
+          typed
+            ? `No ${typeSwitch === 'WARDROBE' ? 'wardrobe' : 'kitchen'} design here matches.`
+            : 'No design or customer here matches the search and filters.'
+        }
+        onClear={() => {
+          setFilter(NO_BOARD_FILTER);
+          setParam('type', null);
+        }}
+      />
     </div>
   );
   // What waits for this person: an admin also reviews, Admin staff only assign.
@@ -779,7 +791,6 @@ const DesignsPage: React.FC = () => {
       <div className="mb-3">
         <DesignTypeSwitch
           value={typeSwitch}
-          counts={manages ? typeCounts : undefined}
           onChange={(v) => setParam('type', v === 'ALL' ? null : v.toLowerCase())}
         />
       </div>
@@ -890,7 +901,7 @@ const DesignsPage: React.FC = () => {
                     jobs={queues[i]}
                     onOpen={openJob}
                     readOnly={!isAdmin}
-                    matches={onlyDesignerFilter(filter) && filter.designerId === d.id ? undefined : matches}
+                    matches={!typed && onlyDesignerFilter(filter) && filter.designerId === d.id ? undefined : matches}
                     reorderHint={reorderHint}
                   />
                 ))}

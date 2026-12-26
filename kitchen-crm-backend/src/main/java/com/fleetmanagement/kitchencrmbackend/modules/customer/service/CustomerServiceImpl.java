@@ -220,11 +220,14 @@ public class CustomerServiceImpl implements CustomerService {
                 return ApiResponse.error(e.getMessage());
             }
         }
+        String typesBefore = existingCustomer.getProjectTypes();
         if (customerDto.getProjectTypes() != null) {
             existingCustomer.setProjectTypes(ProjectTypes.format(customerDto.getProjectTypes()));
         }
 
         Customer updatedCustomer = customerRepository.save(existingCustomer);
+        // A design per project type: the customer's designs follow a change of their types.
+        designJobService.projectTypesChanged(updatedCustomer, typesBefore);
 
         // Create workflow history entry
         WorkflowHistory history = new WorkflowHistory();

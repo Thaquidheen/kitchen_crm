@@ -42,14 +42,18 @@ export const parseTypeSwitch = (raw: string | null | undefined): DesignTypeSwitc
   return t === 'KITCHEN' || t === 'WARDROBE' ? t : 'ALL';
 };
 
-/** The newest design of each of the customer's types, in the customer's order; types with none left out. */
-export function designsByType<J extends Pick<DesignJob, 'id' | 'projectType' | 'customerProjectTypes'>>(
+/**
+ * The newest design of each of the customer's types, in the customer's order (null where there is
+ * none). A cancelled one counts only when there is nothing else, as on the server.
+ */
+export function designsByType<J extends Pick<DesignJob, 'id' | 'projectType' | 'customerProjectTypes'> & { status?: string }>(
   jobs: ReadonlyArray<J>,
   projectTypes: ReadonlyArray<string> | null | undefined,
 ): Array<{ type: DesignProjectType; job: J | null }> {
+  const newest = (list: J[]) => (list.length === 0 ? null : list.reduce((a, b) => (b.id > a.id ? b : a)));
   return customerDesignTypes(projectTypes).map((type) => {
     const mine = jobs.filter((j) => designTypeOf(j) === type);
-    const job = mine.length === 0 ? null : mine.reduce((a, b) => (b.id > a.id ? b : a));
+    const job = newest(mine.filter((j) => j.status !== 'CANCELLED')) ?? newest(mine);
     return { type, job };
   });
 }
