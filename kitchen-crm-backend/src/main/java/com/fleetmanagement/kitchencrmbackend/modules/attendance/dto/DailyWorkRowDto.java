@@ -21,4 +21,7 @@ public class DailyWorkRowDto {
     /** Null when they wrote nothing that day. */
     private String summary;
     private LocalDateTime updatedAt;
+    /** The day's voice message, when there is one (V176). */
+    private Long voiceId;
+    private Integer voiceSeconds;
 }

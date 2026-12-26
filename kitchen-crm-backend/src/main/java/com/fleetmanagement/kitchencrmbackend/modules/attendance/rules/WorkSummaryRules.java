@@ -52,4 +52,20 @@ public final class WorkSummaryRules {
     public static boolean fits(String cleaned) {
         return cleaned.codePointCount(0, cleaned.length()) <= MAX_CHARS;
     }
+
+    // ---- the voice message (V176)
+    public static final int VOICE_MAX_BYTES = 5 * 1024 * 1024;
+    public static final int VOICE_MAX_SECONDS = 300;
+    public static final String VOICE_REQUIRED = "Record the voice message first";
+    public static final String VOICE_TOO_BIG = "A voice message can be at most 5 MB (about 5 minutes)";
+    public static final String NOT_VOICE = "That voice message could not be read: record it again";
+    public static final String VOICE_NOT_FOUND = "Voice message not found";
+
+    /** A voice message's length as the phone measured it, kept within sense; null when unknown. */
+    public static Integer voiceSeconds(Integer s) {
+        if (s == null || s < 0) {
+            return null;
+        }
+        return Math.min(s, 3600);
+    }
 }

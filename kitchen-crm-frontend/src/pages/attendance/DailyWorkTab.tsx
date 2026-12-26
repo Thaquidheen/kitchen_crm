@@ -9,6 +9,7 @@ import { useGetDailyWorkQuery, useServerToday } from '@/features/attendance/atte
 import { addDays, fmtDate, fmtSpan, summaryDayLabel, summarySavedText } from '@/features/attendance/attendanceRules';
 import type { DailyWorkRow } from '@/features/attendance/types';
 import { FIELD, Panel } from '@/features/attendance/components/MonthSwitcher';
+import { SummaryVoicePlayer } from '@/features/attendance/components/WorkSummaryCard';
 
 type Show = 'all' | 'written' | 'missing';
 
@@ -49,9 +50,11 @@ export function DailyWorkTab() {
   }
 
   const rows = data && data.date === day ? data.rows : [];
-  const written = rows.filter((r) => r.summary).length;
+  // Written = a note, a voice message, or both.
+  const hasSummary = (r: DailyWorkRow) => !!r.summary || !!r.voiceId;
+  const written = rows.filter(hasSummary).length;
   const missing = rows.length - written;
-  const shown = rows.filter((r) => (show === 'written' ? !!r.summary : show === 'missing' ? !r.summary : true));
+  const shown = rows.filter((r) => (show === 'written' ? hasSummary(r) : show === 'missing' ? !hasSummary(r) : true));
 
   const chip = (key: Show, label: string, count: number) => {
     const active = show === key;
@@ -182,11 +185,18 @@ function SummaryCard({ row, day }: { row: DailyWorkRow; day: string }) {
           </div>
         </div>
       </div>
-      {row.summary ? (
+      {row.summary || row.voiceId ? (
         <>
-          <p className="mt-2.5 mb-0 text-[13px] leading-relaxed text-text-800 whitespace-pre-wrap break-words">
-            {row.summary}
-          </p>
+          {row.summary && (
+            <p className="mt-2.5 mb-0 text-[13px] leading-relaxed text-text-800 whitespace-pre-wrap break-words">
+              {row.summary}
+            </p>
+          )}
+          {row.voiceId && (
+            <div className="mt-2.5">
+              <SummaryVoicePlayer id={row.voiceId} seconds={row.voiceSeconds} />
+            </div>
+          )}
           {savedAt && <div className="mt-2 text-[11px] text-text-500">Saved {savedAt}</div>}
         </>
       ) : (

@@ -23,4 +23,10 @@ public class WorkSummaryDto {
     /** Whether the person may still change this day's summary (today or yesterday). */
     private Boolean editable;
     private Integer maxChars;
+    /** The day's voice message (V176), when there is one: its id for playing it, and its length. */
+    private Long voiceId;
+    private Integer voiceSeconds;
+    private LocalDateTime voiceAt;
+    /** The longest voice message kept, in seconds. */
+    private Integer maxVoiceSeconds;
 }
