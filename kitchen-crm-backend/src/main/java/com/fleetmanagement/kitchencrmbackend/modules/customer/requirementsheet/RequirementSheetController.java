@@ -31,17 +31,43 @@ public class RequirementSheetController {
         return ResponseEntity.badRequest().body(r);
     }
 
+    /** One sheet (?sheet=main | id | new-wardrobe; the first when left out), with the list of all of them. */
     @GetMapping
-    public ResponseEntity<ApiResponse<RequirementSheetDto>> get(@PathVariable Long customerId) {
-        return respond(service.get(customerId));
+    public ResponseEntity<ApiResponse<RequirementSheetDto>> get(@PathVariable Long customerId,
+                                                                @RequestParam(value = "sheet", required = false) String sheet) {
+        return respond(service.get(customerId, sheet, null));
+    }
+
+    /** Add a kitchen or a wardrobe sheet: {"kind": "KITCHEN" | "WARDROBE", "name": "…"}. */
+    @PostMapping("/sheets")
+    public ResponseEntity<ApiResponse<RequirementSheetDto>> addSheet(@PathVariable Long customerId,
+                                                                     @RequestBody(required = false) java.util.Map<String, Object> body) {
+        Object kind = body == null ? null : body.get("kind");
+        Object name = body == null ? null : body.get("name");
+        return respond(service.addSheet(customerId, kind == null ? null : kind.toString(), name == null ? null : name.toString()));
+    }
+
+    /** Rename a sheet: {"name": "…"}. */
+    @PutMapping("/sheets/{sheet}")
+    public ResponseEntity<ApiResponse<RequirementSheetDto>> renameSheet(@PathVariable Long customerId, @PathVariable String sheet,
+                                                                        @RequestBody(required = false) java.util.Map<String, Object> body) {
+        Object name = body == null ? null : body.get("name");
+        return respond(service.renameSheet(customerId, sheet, name == null ? null : name.toString()));
+    }
+
+    /** Remove an added sheet with everything in it. */
+    @DeleteMapping("/sheets/{sheet}")
+    public ResponseEntity<ApiResponse<RequirementSheetDto>> removeSheet(@PathVariable Long customerId, @PathVariable String sheet) {
+        return respond(service.removeSheet(customerId, sheet));
     }
 
     /** Only the items sent change; see RequirementSheetSaveRequest. */
     @PutMapping
     public ResponseEntity<ApiResponse<RequirementSheetDto>> save(@PathVariable Long customerId,
+                                                                 @RequestParam(value = "sheet", required = false) String sheet,
                                                                  @RequestBody(required = false) RequirementSheetSaveRequest body,
                                                                  @AuthenticationPrincipal UserPrincipal user) {
-        return respond(service.save(customerId, body,
+        return respond(service.save(customerId, sheet, body,
                 user != null ? user.getId() : null, user != null ? user.getName() : null));
     }
 }

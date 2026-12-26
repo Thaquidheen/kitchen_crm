@@ -10,15 +10,21 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useBlocker } from 'react-router-dom';
-import { Check, Plus, Printer, X } from 'lucide-react';
+import { Check, CookingPot, Pencil, Plus, Printer, Shirt, Trash2, X } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { ConfirmDialog } from '@/components/shared/ConfirmDialog';
+import { Modal, ModalBody, ModalFooter } from '@/components/ui/Modal';
 import { usePermissions } from '@/features/permissions/usePermissions';
 import { fmtReminderDateTime } from '@/utils/reminderFormat';
 import {
+  useAddRequirementSheetMutation,
   useGetRequirementSheetQuery,
+  useRemoveRequirementSheetMutation,
+  useRenameRequirementSheetMutation,
   useSaveRequirementSheetMutation,
   type RequirementCounts,
+  type RequirementSheetKind,
+  type RequirementSheetSummary,
   type RequirementItem,
   type RequirementSection,
   type RequirementSheet as SheetData,
@@ -102,7 +108,10 @@ const SheetPrint: React.FC<{ sheet: SheetData; onlyMarked: boolean }> = ({ sheet
   return createPortal(
     <div className="rs-print">
       <style>{PRINT_CSS}</style>
-      <h1>Requirement sheet — {sheet.customerName}</h1>
+      <h1>
+        Requirement sheet — {sheet.customerName}
+        {sheet.sheetName ? ` · ${sheet.sheetName}` : ''}
+      </h1>
       <p className="rs-meta">
         Customer #{sheet.customerId} · {countsText(sheet.counts)} · {lastUpdatedText(sheet)} · Printed{' '}
         {new Date().toLocaleString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' })}
@@ -484,7 +493,19 @@ const AddItem: React.FC<{ title: string; onAdd: (label: string) => boolean }> = 
   );
 };
 
-const SheetEditor: React.FC<{ sheet: SheetData }> = ({ sheet }) => {
+const SheetEditor: React.FC<{
+  sheet: SheetData;
+  /** How many changes are not saved, so switching sheets can warn first. */
+  onPending?: (n: number) => void;
+  /** After a save: the sheet's key (a first wardrobe save turns "new-wardrobe" into an id). */
+  onSaved?: (key: string | undefined) => void;
+  /**
+   * The `sheet` argument the page's query was asked with (null = the first sheet). The save writes
+   * its answer into that same cache entry, so the saved answers show at once; leave out to use the
+   * sheet's own key.
+   */
+  queryKey?: string | null;
+}> = ({ sheet, onPending, onSaved, queryKey }) => {
   const [save, { isLoading: saving }] = useSaveRequirementSheetMutation();
   // Only what was changed on the screen is held here, on top of the saved sheet, so a refetch in
   // the background never throws away what is being filled in.
@@ -498,6 +519,11 @@ const SheetEditor: React.FC<{ sheet: SheetData }> = ({ sheet }) => {
   const counts = useMemo(() => liveCounts(sheet, edits), [sheet, edits]);
   const pending = changes.length;
   const problemCount = Object.keys(problems).length;
+  useEffect(() => {
+    onPending?.(pending);
+  }, [pending, onPending]);
+  // Gone (another sheet shown): nothing of this editor is pending any more.
+  useEffect(() => () => onPending?.(0), [onPending]);
 
   // Staff fill this in at the client's site: leaving with answers not saved is asked first.
   useEffect(() => {
@@ -544,8 +570,13 @@ const SheetEditor: React.FC<{ sheet: SheetData }> = ({ sheet }) => {
   const submit = async () => {
     if (pending === 0 || problemCount > 0) {return;}
     try {
-      await save({ customerId: sheet.customerId, items: changes }).unwrap();
+      const saved = await save({
+        customerId: sheet.customerId,
+        sheet: queryKey !== undefined ? queryKey : sheet.sheetKey,
+        items: changes,
+      }).unwrap();
       setEdits(NO_EDITS);
+      onSaved?.(saved.sheetKey);
       toast.success(pending === 1 ? 'Requirement saved' : `${pending} requirements saved`);
     } catch (e) {
       toast.error(errMsg(e, 'Failed to save the requirement sheet'));
@@ -657,13 +688,178 @@ const SheetEditor: React.FC<{ sheet: SheetData }> = ({ sheet }) => {
 // ---------------------------------------------------------------- entry points
 
 /** The sheet itself: editable, or read only (no edit controls at all). */
-export const RequirementSheet: React.FC<{ sheet: SheetData; readOnly?: boolean }> = ({ sheet, readOnly }) =>
-  readOnly ? <ReadOnlySheet sheet={sheet} /> : <SheetEditor sheet={sheet} />;
+export const RequirementSheet: React.FC<{
+  sheet: SheetData;
+  readOnly?: boolean;
+  onPending?: (n: number) => void;
+  onSaved?: (key: string | undefined) => void;
+  queryKey?: string | null;
+}> = ({ sheet, readOnly, onPending, onSaved, queryKey }) =>
+  readOnly ? (
+    <ReadOnlySheet sheet={sheet} />
+  ) : (
+    <SheetEditor sheet={sheet} onPending={onPending} onSaved={onSaved} queryKey={queryKey} />
+  );
+
+const KIND_ICON: Record<RequirementSheetKind, React.FC<{ size?: number; className?: string }>> = {
+  KITCHEN: CookingPot,
+  WARDROBE: Shirt,
+};
+const KIND_LABEL: Record<RequirementSheetKind, string> = { KITCHEN: 'Kitchen', WARDROBE: 'Wardrobe' };
+
+/**
+ * The customer's sheets as tabs (several kitchens and wardrobes), with adding, renaming and
+ * removing for those who can change requirements. Shown only once there is more than one sheet,
+ * or to someone who can add one.
+ */
+export const SheetTabs: React.FC<{
+  sheets: RequirementSheetSummary[];
+  active?: string;
+  onPick: (key: string) => void;
+  /** Leave out for a read-only list (the designer's copy). */
+  manage?: {
+    busy: boolean;
+    onAdd: (kind: RequirementSheetKind) => void;
+    onRename: (s: RequirementSheetSummary) => void;
+    onRemove: (s: RequirementSheetSummary) => void;
+  };
+}> = ({ sheets, active, onPick, manage }) => {
+  if (sheets.length < 2 && !manage) {
+    return null;
+  }
+  const current = sheets.find((s) => s.key === active) ?? sheets[0];
+  return (
+    <div className="flex flex-wrap items-center gap-2 mb-3">
+      <div role="tablist" aria-label="Requirement sheets" className="flex flex-wrap gap-1.5 min-w-0">
+        {sheets.map((s) => {
+          const Icon = KIND_ICON[s.kind] ?? CookingPot;
+          const on = s.key === current?.key;
+          return (
+            <button
+              key={s.key}
+              type="button"
+              role="tab"
+              aria-selected={on}
+              onClick={() => !on && onPick(s.key)}
+              className={`inline-flex items-center gap-1.5 h-8 px-3 rounded-full border text-[12.5px] font-medium max-w-[220px] transition-colors ${
+                on
+                  ? 'border-primary-600 bg-primary-600/15 text-primary-600'
+                  : 'border-background-600 bg-background-800 text-text-800 hover:bg-background-700'
+              }`}
+              title={`${KIND_LABEL[s.kind]} sheet: ${s.name}`}
+            >
+              <Icon size={14} className="shrink-0" />
+              <span className="truncate">{s.name}</span>
+              {s.needed > 0 && <span className="text-[11px] tabular-nums opacity-80">· {s.needed}</span>}
+            </button>
+          );
+        })}
+      </div>
+      {manage && (
+        <div className="flex flex-wrap items-center gap-1.5 ml-auto">
+          {current && (
+            <>
+              <button type="button" className={smallBtn} disabled={manage.busy} onClick={() => manage.onRename(current)} title="Rename this sheet">
+                <Pencil size={13} /> Rename
+              </button>
+              {current.removable && (
+                <button type="button" className={smallBtn} disabled={manage.busy} onClick={() => manage.onRemove(current)} title="Remove this sheet">
+                  <Trash2 size={13} /> Remove
+                </button>
+              )}
+            </>
+          )}
+          <button type="button" className={smallBtn} disabled={manage.busy} onClick={() => manage.onAdd('KITCHEN')} title="Add another kitchen sheet">
+            <Plus size={13} /> Kitchen
+          </button>
+          <button type="button" className={smallBtn} disabled={manage.busy} onClick={() => manage.onAdd('WARDROBE')} title="Add another wardrobe sheet">
+            <Plus size={13} /> Wardrobe
+          </button>
+        </div>
+      )}
+    </div>
+  );
+};
 
 /** The customer page's Requirements tab: editable with "Requirement sheet", read only without. */
 export const CustomerRequirementSheet: React.FC<{ customerId: number }> = ({ customerId }) => {
   const { can, ready } = usePermissions();
-  const { data: sheet, isLoading, isError } = useGetRequirementSheetQuery(customerId, { refetchOnFocus: true });
+  const editable = can('customers.requirements');
+  // Which sheet is shown; null = the first one.
+  const [sheetKey, setSheetKey] = useState<string | null>(null);
+  const { data: sheet, isLoading, isError, error } = useGetRequirementSheetQuery(
+    { customerId, sheet: sheetKey },
+    { refetchOnFocus: true }
+  );
+  const [addSheet, { isLoading: adding }] = useAddRequirementSheetMutation();
+  const [renameSheet, { isLoading: renaming }] = useRenameRequirementSheetMutation();
+  const [removeSheet, { isLoading: removing }] = useRemoveRequirementSheetMutation();
+  const pendingRef = useRef(0);
+  const onPending = React.useCallback((n: number) => {
+    pendingRef.current = n;
+  }, []);
+  // A sheet switch (or add) waiting for "leave without saving?"
+  const [leaveTo, setLeaveTo] = useState<(() => void) | null>(null);
+  const [naming, setNaming] = useState<{ mode: 'add' | 'rename'; kind: RequirementSheetKind; sheet?: RequirementSheetSummary } | null>(null);
+  const [name, setName] = useState('');
+  // The window keeps its words while it closes (naming is already null then).
+  const lastNaming = useRef(naming);
+  if (naming) {
+    lastNaming.current = naming;
+  }
+  const shown = lastNaming.current;
+  const [removing_, setRemoving] = useState<RequirementSheetSummary | null>(null);
+
+  // A sheet removed elsewhere (or a stale key): go back to the first one. The query keeps showing
+  // the last sheet it had, so the error itself is what tells.
+  useEffect(() => {
+    const e = error as { data?: { message?: string }; error?: string; message?: string } | undefined;
+    const text = e?.data?.message || e?.error || e?.message || '';
+    if (sheetKey && isError && /not there any more/i.test(text)) {
+      setSheetKey(null);
+    }
+  }, [sheetKey, isError, error]);
+
+  const guarded = (go: () => void) => {
+    if (pendingRef.current > 0) {
+      setLeaveTo(() => go);
+    } else {
+      go();
+    }
+  };
+  const pick = (key: string) => guarded(() => setSheetKey(key));
+  const kindCount = (kind: RequirementSheetKind) => (sheet?.sheets ?? []).filter((s) => s.kind === kind).length;
+
+  const submitName = async () => {
+    if (!naming) {
+      return;
+    }
+    try {
+      const res =
+        naming.mode === 'add'
+          ? await addSheet({ customerId, kind: naming.kind, name: name.trim() || undefined }).unwrap()
+          : await renameSheet({ customerId, sheet: naming.sheet!.key, name: name.trim() }).unwrap();
+      setSheetKey(res.sheetKey ?? null);
+      setNaming(null);
+      toast.success(naming.mode === 'add' ? `${res.sheetName ?? 'Sheet'} added` : 'Sheet renamed');
+    } catch (e) {
+      toast.error(errMsg(e, naming.mode === 'add' ? 'Could not add the sheet' : 'Could not rename the sheet'));
+    }
+  };
+
+  const confirmRemove = async () => {
+    if (!removing_) {
+      return;
+    }
+    try {
+      await removeSheet({ customerId, sheet: removing_.key }).unwrap();
+      toast.success(`${removing_.name} removed`);
+      setRemoving(null);
+      setSheetKey(null);
+    } catch (e) {
+      toast.error(errMsg(e, 'Could not remove the sheet'));
+    }
+  };
 
   if (isLoading || !ready) {
     return <div className={`${card} p-6 animate-pulse h-64`} />;
@@ -678,8 +874,122 @@ export const CustomerRequirementSheet: React.FC<{ customerId: number }> = ({ cus
       </div>
     );
   }
-  // Keyed by customer: moving to another customer starts from their saved sheet.
-  return <RequirementSheet key={customerId} sheet={sheet} readOnly={!can('customers.requirements')} />;
+  const busy = adding || renaming || removing;
+  return (
+    <div>
+      <SheetTabs
+        sheets={sheet.sheets ?? []}
+        active={sheet.sheetKey}
+        onPick={pick}
+        manage={
+          editable && sheet.sheets
+            ? {
+                busy,
+                onAdd: (kind) =>
+                  guarded(() => {
+                    setName(`${KIND_LABEL[kind]} ${kindCount(kind) + 1}`);
+                    setNaming({ mode: 'add', kind });
+                  }),
+                onRename: (s) => {
+                  const go = () => {
+                    setName(s.name);
+                    setNaming({ mode: 'rename', kind: s.kind, sheet: s });
+                  };
+                  // Naming the not-yet-written wardrobe writes it, and the editor starts again.
+                  if (s.key === 'new-wardrobe') {
+                    guarded(go);
+                  } else {
+                    go();
+                  }
+                },
+                onRemove: (s) => setRemoving(s),
+              }
+            : undefined
+        }
+      />
+      {/* Keyed by customer and sheet: another sheet starts from its own saved answers. */}
+      <RequirementSheet
+        key={`${customerId}:${sheet.sheetKey ?? 'main'}`}
+        sheet={sheet}
+        readOnly={!editable}
+        onPending={onPending}
+        onSaved={(key) => key && key !== sheet.sheetKey && setSheetKey(key)}
+        queryKey={sheetKey}
+      />
+
+      <Modal
+        isOpen={!!naming}
+        onClose={() => !busy && setNaming(null)}
+        title={shown?.mode === 'add' ? `Add a ${KIND_LABEL[shown.kind].toLowerCase()} sheet` : 'Rename sheet'}
+        size="sm"
+      >
+        <ModalBody>
+          <label className="block text-[12.5px] font-medium text-text-800 mb-1.5" htmlFor="rs-sheet-name">
+            Name
+          </label>
+          <input
+            id="rs-sheet-name"
+            className={`${inputCls} w-full`}
+            value={name}
+            maxLength={60}
+            autoFocus
+            onChange={(e) => setName(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                void submitName();
+              }
+            }}
+            placeholder={shown?.kind === 'WARDROBE' ? 'e.g. Master bedroom wardrobe' : 'e.g. Work kitchen'}
+          />
+          <p className="text-[12px] text-text-600 mt-1.5">
+            {shown?.mode === 'add'
+              ? 'Each sheet has its own checklist. Use the room or area so everyone knows which one it is.'
+              : 'Only the name changes; what is marked on the sheet stays.'}
+          </p>
+        </ModalBody>
+        <ModalFooter>
+          <button type="button" className={smallBtn} disabled={busy} onClick={() => setNaming(null)}>
+            Cancel
+          </button>
+          <button
+            type="button"
+            className="btn-raised-accent inline-flex items-center gap-1.5 h-8 px-3 rounded-[9px] text-[12.5px] font-semibold disabled:opacity-50"
+            disabled={busy || (shown?.mode === 'rename' && !name.trim())}
+            onClick={() => void submitName()}
+          >
+            {shown?.mode === 'add' ? 'Add sheet' : 'Save name'}
+          </button>
+        </ModalFooter>
+      </Modal>
+
+      <ConfirmDialog
+        isOpen={!!removing_}
+        onClose={() => !removing && setRemoving(null)}
+        onConfirm={() => void confirmRemove()}
+        title={`Remove ${removing_?.name ?? 'this sheet'}?`}
+        message={`Everything marked on ${removing_?.name ?? 'this sheet'} is removed with it. This cannot be undone.`}
+        confirmText="Remove"
+        cancelText="Keep"
+        type="danger"
+      />
+
+      <ConfirmDialog
+        isOpen={!!leaveTo}
+        onClose={() => setLeaveTo(null)}
+        onConfirm={() => {
+          const go = leaveTo;
+          setLeaveTo(null);
+          go?.();
+        }}
+        title="Leave without saving?"
+        message="Changes to this sheet are not saved and will be lost."
+        confirmText="Leave"
+        cancelText="Stay"
+        type="warning"
+      />
+    </div>
+  );
 };
 
 export default RequirementSheet;

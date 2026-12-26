@@ -67,6 +67,9 @@ public class PermissionInterceptor implements HandlerInterceptor {
             // the requirement sheet: seen with the customer's details, filled in with its own permission.
             // The designer's read-only copy is under /design-jobs.
             new Rule(WRITE, "/api/v1/customers/*/requirement-sheet", Permission.CUSTOMERS_REQUIREMENTS),
+            // several sheets (V177): adding, renaming and removing one is changing the requirements
+            new Rule(WRITE, "/api/v1/customers/*/requirement-sheet/**", Permission.CUSTOMERS_REQUIREMENTS),
+            new Rule(READ, "/api/v1/customers/*/requirement-sheet/**", Permission.CUSTOMERS_VIEW),
             new Rule(READ, "/api/v1/customers/*/requirement-sheet", Permission.CUSTOMERS_VIEW),
             new Rule(Set.of("PUT"), "/api/v1/customers/*", Permission.CUSTOMERS_EDIT),
             new Rule(Set.of("DELETE"), "/api/v1/customers/*", Permission.CUSTOMERS_DELETE),

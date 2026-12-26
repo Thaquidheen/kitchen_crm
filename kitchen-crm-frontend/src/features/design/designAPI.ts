@@ -53,8 +53,9 @@ export const designAPI = baseApi.injectEndpoints({
       providesTags: ['Designs'],
     }),
     /** The customer's requirement sheet, read only, for whoever may open this design. */
-    getDesignJobRequirementSheet: builder.query<RequirementSheet, number>({
-      query: (id) => `/design-jobs/${id}/requirement-sheet`,
+    /** The customer's sheets of the design's own kind (a wardrobe design: the wardrobe sheets). */
+    getDesignJobRequirementSheet: builder.query<RequirementSheet, { id: number; sheet?: string | null }>({
+      query: ({ id, sheet }) => ({ url: `/design-jobs/${id}/requirement-sheet`, params: sheet ? { sheet } : undefined }),
       transformResponse: unwrap<RequirementSheet>('Failed to load the requirement sheet'),
       // A save on the customer page is heard here through the customer's tag.
       providesTags: (r) => (r ? [requirementSheetTag(r.customerId)] : []),

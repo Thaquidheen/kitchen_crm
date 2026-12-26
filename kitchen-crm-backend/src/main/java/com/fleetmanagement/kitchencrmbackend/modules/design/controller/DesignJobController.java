@@ -263,6 +263,7 @@ public class DesignJobController {
      */
     @GetMapping("/{id}/requirement-sheet")
     public ResponseEntity<ApiResponse<RequirementSheetDto>> requirementSheet(@PathVariable Long id,
+                                                                             @RequestParam(value = "sheet", required = false) String sheetKey,
                                                                              @AuthenticationPrincipal UserPrincipal user) {
         boolean admin = ViewerScope.isSuperAdmin(user);
         ApiResponse<Long> customer = service.customerOfJob(id, id(user), admin,
@@ -270,7 +271,10 @@ public class DesignJobController {
         if (!Boolean.TRUE.equals(customer.getSuccess())) {
             return respond(ApiResponse.error(customer.getMessage()));
         }
-        ApiResponse<RequirementSheetDto> sheet = requirementSheetService.get(customer.getData());
+        // The design's own kind of sheets: a wardrobe design shows the customer's wardrobe sheets.
+        ApiResponse<DesignJobDto> job = service.get(id, id(user), admin, !admin && service.isCoordinator(id(user)));
+        String kind = job.getData() != null ? job.getData().getProjectType() : null;
+        ApiResponse<RequirementSheetDto> sheet = requirementSheetService.get(customer.getData(), sheetKey, kind);
         if (!Boolean.TRUE.equals(sheet.getSuccess())) {
             return ResponseEntity.status(HttpStatus.NOT_FOUND).body(sheet);
         }
