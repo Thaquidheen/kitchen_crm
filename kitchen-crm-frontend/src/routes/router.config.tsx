@@ -54,6 +54,9 @@ import AttendancePage from '../pages/attendance/AttendancePage';
 import TicketsPage from '../pages/tickets/TicketsPage';
 import NewTicketPage from '../pages/tickets/NewTicketPage';
 import TicketDetailPage from '../pages/tickets/TicketDetailPage';
+import ServicePage from '../pages/service/ServicePage';
+import NewComplaintPage from '../pages/service/NewComplaintPage';
+import ComplaintDetailPage from '../pages/service/ComplaintDetailPage';
 
 // Site measurement / laser meter
 import SiteMeasurementPage from '../pages/site-measurement/SiteMeasurementPage';
@@ -234,6 +237,20 @@ const routes = [
           {
             path: ROUTES.TICKET_DETAIL,
             element: <TicketDetailPage />,
+          },
+
+          // Service: customer complaints ("See complaints"; registering needs "Register and update")
+          {
+            path: ROUTES.SERVICE,
+            element: <ServicePage />,
+          },
+          {
+            path: ROUTES.SERVICE_NEW,
+            element: <NewComplaintPage />,
+          },
+          {
+            path: ROUTES.SERVICE_DETAIL,
+            element: <ComplaintDetailPage />,
           },
 
           // Component Showcases (dev only)

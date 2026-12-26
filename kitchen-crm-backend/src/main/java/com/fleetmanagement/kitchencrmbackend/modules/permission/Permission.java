@@ -228,7 +228,15 @@ public enum Permission {
                     + "to their own tickets, and confirm when it is fixed.", true, false),
     TICKETS_VIEW_ALL("tickets.view_all", "Tickets", "See all tickets",
             "Read the tickets everyone raised, not only their own. They can still act only on their own.",
-            false, false, "tickets.raise");
+            false, false, "tickets.raise"),
+
+    // ---- service: customer complaints after sales, registered by staff when the customer calls.
+    SERVICE_VIEW("service.view", "Service", "See complaints",
+            "Open Service: the customer complaints, each with its timeline, photos and voice messages, and "
+                    + "the Service tab on a customer.", true, false),
+    SERVICE_EDIT("service.edit", "Service", "Register and update complaints",
+            "Register a complaint when a customer calls, add notes, photos and voice messages, start work, "
+                    + "mark it resolved and reopen it.", true, false, "service.view");
 
     private static final Map<String, Permission> BY_KEY =
             Arrays.stream(values()).collect(Collectors.toMap(Permission::key, Function.identity()));

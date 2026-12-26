@@ -326,6 +326,11 @@ public class UserServiceImpl implements UserService {
             long ticketEntries = countRefs("SELECT COUNT(*) FROM ticket_entries WHERE author_id = ?1", id);
             if (ticketEntries > 0) blockers.add(ticketEntries + (ticketEntries == 1 ? " ticket entry" : " ticket entries"));
 
+            // Same for service complaints: whoever registered one wrote its first entry.
+            long complaintEntries = countRefs("SELECT COUNT(*) FROM service_complaint_entries WHERE author_id = ?1", id);
+            if (complaintEntries > 0) blockers.add(complaintEntries
+                    + (complaintEntries == 1 ? " service complaint entry" : " service complaint entries"));
+
             if (!blockers.isEmpty()) {
                 return ApiResponse.error(
                         user.getName() + " still owns " + String.join(", ", blockers)
