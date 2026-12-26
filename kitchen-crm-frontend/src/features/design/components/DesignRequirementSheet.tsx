@@ -27,7 +27,9 @@ export const DesignRequirementSheet: React.FC<{ jobId: number }> = ({ jobId }) =
   const isLoading = fetching || !ready;
   // A failed background refresh keeps showing the sheet that was loaded.
   const unavailable = isError && !sheet;
-  const empty = !sheet || isSheetEmpty(sheet);
+  // Nothing on any of the design's sheets (the tabs tell how many are marked on the others): one
+  // empty sheet must not hide the rest.
+  const empty = !sheet || (isSheetEmpty(sheet) && !(sheet.sheets ?? []).some((s) => s.needed > 0));
   const summary = isLoading
     ? 'Loading…'
     : unavailable

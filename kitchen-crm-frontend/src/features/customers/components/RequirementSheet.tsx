@@ -499,7 +499,13 @@ const SheetEditor: React.FC<{
   onPending?: (n: number) => void;
   /** After a save: the sheet's key (a first wardrobe save turns "new-wardrobe" into an id). */
   onSaved?: (key: string | undefined) => void;
-}> = ({ sheet, onPending, onSaved }) => {
+  /**
+   * The `sheet` argument the page's query was asked with (null = the first sheet). The save writes
+   * its answer into that same cache entry, so the saved answers show at once; leave out to use the
+   * sheet's own key.
+   */
+  queryKey?: string | null;
+}> = ({ sheet, onPending, onSaved, queryKey }) => {
   const [save, { isLoading: saving }] = useSaveRequirementSheetMutation();
   // Only what was changed on the screen is held here, on top of the saved sheet, so a refetch in
   // the background never throws away what is being filled in.
@@ -516,6 +522,8 @@ const SheetEditor: React.FC<{
   useEffect(() => {
     onPending?.(pending);
   }, [pending, onPending]);
+  // Gone (another sheet shown): nothing of this editor is pending any more.
+  useEffect(() => () => onPending?.(0), [onPending]);
 
   // Staff fill this in at the client's site: leaving with answers not saved is asked first.
   useEffect(() => {
@@ -562,7 +570,11 @@ const SheetEditor: React.FC<{
   const submit = async () => {
     if (pending === 0 || problemCount > 0) {return;}
     try {
-      const saved = await save({ customerId: sheet.customerId, sheet: sheet.sheetKey, items: changes }).unwrap();
+      const saved = await save({
+        customerId: sheet.customerId,
+        sheet: queryKey !== undefined ? queryKey : sheet.sheetKey,
+        items: changes,
+      }).unwrap();
       setEdits(NO_EDITS);
       onSaved?.(saved.sheetKey);
       toast.success(pending === 1 ? 'Requirement saved' : `${pending} requirements saved`);
@@ -681,8 +693,13 @@ export const RequirementSheet: React.FC<{
   readOnly?: boolean;
   onPending?: (n: number) => void;
   onSaved?: (key: string | undefined) => void;
-}> = ({ sheet, readOnly, onPending, onSaved }) =>
-  readOnly ? <ReadOnlySheet sheet={sheet} /> : <SheetEditor sheet={sheet} onPending={onPending} onSaved={onSaved} />;
+  queryKey?: string | null;
+}> = ({ sheet, readOnly, onPending, onSaved, queryKey }) =>
+  readOnly ? (
+    <ReadOnlySheet sheet={sheet} />
+  ) : (
+    <SheetEditor sheet={sheet} onPending={onPending} onSaved={onSaved} queryKey={queryKey} />
+  );
 
 const KIND_ICON: Record<RequirementSheetKind, React.FC<{ size?: number; className?: string }>> = {
   KITCHEN: CookingPot,
@@ -793,12 +810,15 @@ export const CustomerRequirementSheet: React.FC<{ customerId: number }> = ({ cus
   const shown = lastNaming.current;
   const [removing_, setRemoving] = useState<RequirementSheetSummary | null>(null);
 
-  // A sheet removed elsewhere (or a stale key): go back to the first one.
+  // A sheet removed elsewhere (or a stale key): go back to the first one. The query keeps showing
+  // the last sheet it had, so the error itself is what tells.
   useEffect(() => {
-    if (sheetKey && isError && !sheet) {
+    const e = error as { data?: { message?: string }; error?: string; message?: string } | undefined;
+    const text = e?.data?.message || e?.error || e?.message || '';
+    if (sheetKey && isError && /not there any more/i.test(text)) {
       setSheetKey(null);
     }
-  }, [sheetKey, isError, sheet, error]);
+  }, [sheetKey, isError, error]);
 
   const guarded = (go: () => void) => {
     if (pendingRef.current > 0) {
@@ -871,8 +891,16 @@ export const CustomerRequirementSheet: React.FC<{ customerId: number }> = ({ cus
                     setNaming({ mode: 'add', kind });
                   }),
                 onRename: (s) => {
-                  setName(s.name);
-                  setNaming({ mode: 'rename', kind: s.kind, sheet: s });
+                  const go = () => {
+                    setName(s.name);
+                    setNaming({ mode: 'rename', kind: s.kind, sheet: s });
+                  };
+                  // Naming the not-yet-written wardrobe writes it, and the editor starts again.
+                  if (s.key === 'new-wardrobe') {
+                    guarded(go);
+                  } else {
+                    go();
+                  }
                 },
                 onRemove: (s) => setRemoving(s),
               }
@@ -886,6 +914,7 @@ export const CustomerRequirementSheet: React.FC<{ customerId: number }> = ({ cus
         readOnly={!editable}
         onPending={onPending}
         onSaved={(key) => key && key !== sheet.sheetKey && setSheetKey(key)}
+        queryKey={sheetKey}
       />
 
       <Modal
@@ -951,7 +980,6 @@ export const CustomerRequirementSheet: React.FC<{ customerId: number }> = ({ cus
         onConfirm={() => {
           const go = leaveTo;
           setLeaveTo(null);
-          pendingRef.current = 0;
           go?.();
         }}
         title="Leave without saving?"

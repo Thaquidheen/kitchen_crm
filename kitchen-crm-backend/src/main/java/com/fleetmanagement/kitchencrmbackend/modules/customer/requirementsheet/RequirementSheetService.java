@@ -166,10 +166,18 @@ public class RequirementSheetService {
         List<CustomerRequirementItem> rows = repository.findByCustomerIdOrderByIdAsc(customerId);
         List<SheetRef> sheets = sheets(customer, rows, sheetRepository.findByCustomerIdOrderByPositionAscIdAsc(customerId));
         SheetRef sheet = find(sheets, sheetKey, onlyKind);
+        List<SheetRef> shown = onlyKind == null ? sheets : sheets.stream().filter(x -> onlyKind.equals(x.kind())).toList();
+        if (sheet == null && onlyKind != null && shown.isEmpty() && (sheetKey == null || sheetKey.isBlank())) {
+            // A design of a kind the customer has no sheet of (e.g. their types changed later): an
+            // empty checklist of that kind, not "not available".
+            sheet = RequirementSheetCatalogue.WARDROBE.equals(onlyKind)
+                    ? new SheetRef(NEW_WARDROBE, RequirementSheetCatalogue.WARDROBE, "Wardrobe", null, null)
+                    : new SheetRef(MAIN, RequirementSheetCatalogue.KITCHEN, "Kitchen", null, "");
+            shown = List.of(sheet);
+        }
         if (sheet == null) {
             return ApiResponse.error(SHEET_NOT_FOUND);
         }
-        List<SheetRef> shown = onlyKind == null ? sheets : sheets.stream().filter(x -> onlyKind.equals(x.kind())).toList();
         return ApiResponse.success(sheet(customer, rowsOf(sheet, rows), sheet, shown, rows));
     }
 
@@ -197,7 +205,7 @@ public class RequirementSheetService {
 
     public ApiResponse<RequirementSheetDto> save(Long customerId, String sheetKey, RequirementSheetSaveRequest request,
                                                  Long userId, String userName) {
-        Customer customer = customerId == null ? null : customerRepository.findById(customerId).orElse(null);
+        Customer customer = customerId == null ? null : customerRepository.findByIdForUpdate(customerId).orElse(null);
         if (customer == null) {
             return ApiResponse.error(CUSTOMER_NOT_FOUND);
         }
@@ -297,7 +305,7 @@ public class RequirementSheetService {
 
     /** Adds a kitchen or a wardrobe sheet; without a name it is "Kitchen 2", "Wardrobe 3"… */
     public ApiResponse<RequirementSheetDto> addSheet(Long customerId, String kind, String rawName) {
-        Customer customer = customerId == null ? null : customerRepository.findById(customerId).orElse(null);
+        Customer customer = customerId == null ? null : customerRepository.findByIdForUpdate(customerId).orElse(null);
         if (customer == null) {
             return ApiResponse.error(CUSTOMER_NOT_FOUND);
         }
@@ -318,6 +326,12 @@ public class RequirementSheetService {
         if (sheets.size() >= MAX_SHEETS) {
             return ApiResponse.error("A customer can have at most " + MAX_SHEETS + " requirement sheets");
         }
+        if (RequirementSheetCatalogue.WARDROBE.equals(k)
+                && sheets.stream().anyMatch(x -> NEW_WARDROBE.equals(x.key()) && x.id() == null)) {
+            // The first wardrobe is only offered so far: write it, or it would vanish behind the new one.
+            newSheet(customerId, RequirementSheetCatalogue.WARDROBE, "Wardrobe", stored);
+            stored = sheetRepository.findByCustomerIdOrderByPositionAscIdAsc(customerId);
+        }
         if (name == null) {
             // The first wardrobe of a wardrobe customer is already offered: a new one is the next number.
             long sameKind = sheets.stream().filter(x -> k.equals(x.kind())).count();
@@ -328,7 +342,7 @@ public class RequirementSheetService {
     }
 
     public ApiResponse<RequirementSheetDto> renameSheet(Long customerId, String sheetKey, String rawName) {
-        Customer customer = customerId == null ? null : customerRepository.findById(customerId).orElse(null);
+        Customer customer = customerId == null ? null : customerRepository.findByIdForUpdate(customerId).orElse(null);
         if (customer == null) {
             return ApiResponse.error(CUSTOMER_NOT_FOUND);
         }
@@ -376,7 +390,7 @@ public class RequirementSheetService {
 
     /** Removes an added sheet with everything written in it. The first kitchen sheet stays. */
     public ApiResponse<RequirementSheetDto> removeSheet(Long customerId, String sheetKey) {
-        Customer customer = customerId == null ? null : customerRepository.findById(customerId).orElse(null);
+        Customer customer = customerId == null ? null : customerRepository.findByIdForUpdate(customerId).orElse(null);
         if (customer == null) {
             return ApiResponse.error(CUSTOMER_NOT_FOUND);
         }
@@ -384,6 +398,10 @@ public class RequirementSheetService {
         List<CustomerRequirementSheet> stored = sheetRepository.findByCustomerIdOrderByPositionAscIdAsc(customerId);
         SheetRef sheet = find(sheets(customer, rows, stored), sheetKey, null);
         if (sheet == null) {
+            return ApiResponse.error(SHEET_NOT_FOUND);
+        }
+        // Only the sheet named: "new-wardrobe" finds the first wardrobe for a save, never for removing.
+        if (sheet.id() != null && !sheet.key().equals(sheetKey == null ? null : sheetKey.trim())) {
             return ApiResponse.error(SHEET_NOT_FOUND);
         }
         if (sheet.id() == null) {
