@@ -35,7 +35,7 @@ import { FilterSelect, FilterSummary, FiltersToggle, NoMatch, SearchBox, type Ac
 import { RedesignModal } from './RedesignModal';
 import { UploadDesignModal, type UploadDesignTarget } from './UploadDesignModal';
 import type { DesignJob, DesignProjectType } from '../types';
-import { designTypeOf, libraryDesignRows, type DesignTypeSwitch } from '../designTypes';
+import { designTypeOf, inTypeSwitch, libraryDesignRows, type DesignTypeSwitch } from '../designTypes';
 
 interface Props {
   onOpen: (jobId: number) => void;
@@ -120,7 +120,9 @@ export const DesignLibrary: React.FC<Props> = ({ onOpen, otherFinished, canRedes
   );
   const otherRows: Row[] = useMemo(
     () =>
-      otherFinished.map((j) => ({
+      otherFinished
+        .filter((j) => inTypeSwitch(designTypeOf(j), typeSwitch))
+        .map((j) => ({
         key: `j${j.id}`,
         customerId: j.customerId,
         customerName: j.customerName,
@@ -130,7 +132,7 @@ export const DesignLibrary: React.FC<Props> = ({ onOpen, otherFinished, canRedes
         projectType: designTypeOf(j),
         design: j,
       })),
-    [otherFinished],
+    [otherFinished, typeSwitch],
   );
   const missing = useMemo(() => libraryRows.filter((r) => !r.design).length, [libraryRows]);
 
