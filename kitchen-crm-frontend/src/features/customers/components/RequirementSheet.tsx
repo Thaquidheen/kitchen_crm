@@ -785,6 +785,12 @@ export const CustomerRequirementSheet: React.FC<{ customerId: number }> = ({ cus
   const [leaveTo, setLeaveTo] = useState<(() => void) | null>(null);
   const [naming, setNaming] = useState<{ mode: 'add' | 'rename'; kind: RequirementSheetKind; sheet?: RequirementSheetSummary } | null>(null);
   const [name, setName] = useState('');
+  // The window keeps its words while it closes (naming is already null then).
+  const lastNaming = useRef(naming);
+  if (naming) {
+    lastNaming.current = naming;
+  }
+  const shown = lastNaming.current;
   const [removing_, setRemoving] = useState<RequirementSheetSummary | null>(null);
 
   // A sheet removed elsewhere (or a stale key): go back to the first one.
@@ -885,7 +891,7 @@ export const CustomerRequirementSheet: React.FC<{ customerId: number }> = ({ cus
       <Modal
         isOpen={!!naming}
         onClose={() => !busy && setNaming(null)}
-        title={naming?.mode === 'add' ? `Add a ${KIND_LABEL[naming.kind].toLowerCase()} sheet` : 'Rename sheet'}
+        title={shown?.mode === 'add' ? `Add a ${KIND_LABEL[shown.kind].toLowerCase()} sheet` : 'Rename sheet'}
         size="sm"
       >
         <ModalBody>
@@ -905,10 +911,10 @@ export const CustomerRequirementSheet: React.FC<{ customerId: number }> = ({ cus
                 void submitName();
               }
             }}
-            placeholder={naming?.kind === 'WARDROBE' ? 'e.g. Master bedroom wardrobe' : 'e.g. Work kitchen'}
+            placeholder={shown?.kind === 'WARDROBE' ? 'e.g. Master bedroom wardrobe' : 'e.g. Work kitchen'}
           />
           <p className="text-[12px] text-text-600 mt-1.5">
-            {naming?.mode === 'add'
+            {shown?.mode === 'add'
               ? 'Each sheet has its own checklist. Use the room or area so everyone knows which one it is.'
               : 'Only the name changes; what is marked on the sheet stays.'}
           </p>
@@ -920,10 +926,10 @@ export const CustomerRequirementSheet: React.FC<{ customerId: number }> = ({ cus
           <button
             type="button"
             className="btn-raised-accent inline-flex items-center gap-1.5 h-8 px-3 rounded-[9px] text-[12.5px] font-semibold disabled:opacity-50"
-            disabled={busy || (naming?.mode === 'rename' && !name.trim())}
+            disabled={busy || (shown?.mode === 'rename' && !name.trim())}
             onClick={() => void submitName()}
           >
-            {naming?.mode === 'add' ? 'Add sheet' : 'Save name'}
+            {shown?.mode === 'add' ? 'Add sheet' : 'Save name'}
           </button>
         </ModalFooter>
       </Modal>

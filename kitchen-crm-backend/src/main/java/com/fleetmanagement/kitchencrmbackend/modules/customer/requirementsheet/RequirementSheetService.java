@@ -314,7 +314,8 @@ public class RequirementSheetService {
         List<CustomerRequirementItem> rows = repository.findByCustomerIdOrderByIdAsc(customerId);
         List<CustomerRequirementSheet> stored = sheetRepository.findByCustomerIdOrderByPositionAscIdAsc(customerId);
         List<SheetRef> sheets = sheets(customer, rows, stored);
-        if (stored.stream().filter(x -> !Boolean.TRUE.equals(x.getLegacy())).count() >= MAX_SHEETS) {
+        // Every tab counts, the first kitchen (and a wardrobe still to be written) included.
+        if (sheets.size() >= MAX_SHEETS) {
             return ApiResponse.error("A customer can have at most " + MAX_SHEETS + " requirement sheets");
         }
         if (name == null) {
