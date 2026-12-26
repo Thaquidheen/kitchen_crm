@@ -301,6 +301,9 @@ public class CustomerStageRequestService {
         row.put("customerId", r.getCustomerId());
         row.put("customerName", c == null ? null : c.getName());
         row.put("customerStatus", c == null || c.getStatus() == null ? null : c.getStatus().name());
+        // Back to Design Stage, a customer with Kitchen and Wardrobe: the admin chooses which design reopens.
+        row.put("customerProjectTypes", c == null ? List.of()
+                : com.fleetmanagement.kitchencrmbackend.modules.customer.entity.ProjectTypes.list(c.getProjectTypes()));
         row.put("fromStage", r.getFromStage());
         row.put("toStage", r.getToStage());
         row.put("reason", r.getReason());

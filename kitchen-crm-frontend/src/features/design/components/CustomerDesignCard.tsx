@@ -9,7 +9,9 @@ import { Link } from 'react-router-dom';
 import { ChevronDown, Palette, Paperclip, RotateCcw, Upload } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { usePermissions } from '@/features/permissions/usePermissions';
-import { useGetCustomerDesignJobQuery, useGetDesignMeQuery, useUploadCustomerPlanDocumentsMutation } from '../designAPI';
+import { useGetCustomerDesignJobsQuery, useGetDesignMeQuery, useUploadCustomerPlanDocumentsMutation } from '../designAPI';
+import { designTypeLabel, designsByType } from '../designTypes';
+import type { DesignJob, DesignProjectType } from '../types';
 import { PLAN_ACCEPT, addPickedFiles, designFilesHeading, isPlanFileName, uploadSizeProblem } from '../designFiles';
 import {
   DesignFileLink,
@@ -28,10 +30,36 @@ interface Props {
   customerName: string;
   /** CustomerStatus value. */
   customerStatus: string;
+  /** The customer's project types: a customer with Kitchen and Wardrobe has a design for each. */
+  customerProjectTypes?: ReadonlyArray<string> | null;
   isAdmin: boolean;
   /** The administrator may refuse uploading a design for a staff type. */
   canUploadDesign?: boolean;
 }
+
+/** The customer's designs on their page: one box per design (Kitchen first). */
+export const CustomerDesignCard: React.FC<Props> = (props) => {
+  const { data: designs = [], isLoading } = useGetCustomerDesignJobsQuery(props.customerId, {
+    pollingInterval: 60000,
+    refetchOnFocus: true,
+  });
+  const types = props.customerProjectTypes ?? designs[0]?.customerProjectTypes;
+  const entries = designsByType(designs, types);
+  return (
+    <div className="space-y-3">
+      {entries.map((e) => (
+        <OneDesignCard
+          key={e.type}
+          {...props}
+          design={e.job}
+          isLoading={isLoading}
+          projectType={e.type}
+          designCount={entries.length}
+        />
+      ))}
+    </div>
+  );
+};
 
 const sectionLabel = 'text-[10.5px] font-semibold tracking-[0.09em] uppercase text-text-500';
 const smallBtn =
@@ -43,17 +71,10 @@ const fmtDate = (iso?: string | null) =>
 /** Stages where a customer is expected to have a design to be quoted on. */
 const PAST_DESIGN = new Set(['QUOTE_GIVEN', 'FOLLOW_UP', 'NEGOTIATIONS', 'CONFIRMED']);
 
-export const CustomerDesignCard: React.FC<Props> = ({
-  customerId,
-  customerName,
-  customerStatus,
-  isAdmin,
-  canUploadDesign = true,
-}) => {
-  const { data: design, isLoading } = useGetCustomerDesignJobQuery(customerId, {
-    pollingInterval: 60000,
-    refetchOnFocus: true,
-  });
+/** One of the customer's designs: the kitchen design, the wardrobe design, or their only one. */
+const OneDesignCard: React.FC<
+  Props & { design: DesignJob | null; isLoading: boolean; projectType: DesignProjectType; designCount: number }
+> = ({ customerId, customerName, customerStatus, isAdmin, canUploadDesign = true, design, isLoading, projectType, designCount }) => {
   const { data: designMe } = useGetDesignMeQuery();
   // Admins and Admin staff work in the Designs page; everyone else only sees the design here.
   const opensDesigns = isAdmin || !!designMe?.canCoordinate;
@@ -97,7 +118,7 @@ export const CustomerDesignCard: React.FC<Props> = ({
       return;
     }
     try {
-      await uploadPlans({ customerId, files: next.files }).unwrap();
+      await uploadPlans({ customerId, projectType, files: next.files }).unwrap();
       toast.success(next.files.length === 1 ? 'Plan document added' : `${next.files.length} plan documents added`);
     } catch (e: any) {
       toast.error(e?.message || e?.data?.message || 'Failed to add the plan documents');
@@ -115,7 +136,7 @@ export const CustomerDesignCard: React.FC<Props> = ({
       <input ref={planInput} type="file" multiple accept={PLAN_ACCEPT} className="hidden" onChange={(e) => onPickPlans(e.target.files)} />
       <div className="flex items-center gap-2 mb-3">
         <Palette size={13} className="text-text-500" />
-        <span className={sectionLabel}>Design</span>
+        <span className={sectionLabel}>{designCount > 1 ? designTypeLabel(projectType) : 'Design'}</span>
         <span className="flex-1" />
         {/* The Designs page is refused without "See designs": no link to it then. */}
         {design && opensDesigns && can('designs.view') && (
@@ -244,7 +265,9 @@ export const CustomerDesignCard: React.FC<Props> = ({
       )}
 
       <UploadDesignModal
-        target={uploadOpen ? { customerId, customerName, customerStatus, design: design ?? null } : null}
+        target={
+          uploadOpen ? { customerId, customerName, customerStatus, design: design ?? null, projectType, designCount } : null
+        }
         onClose={() => setUploadOpen(false)}
       />
       <RedesignModal job={redesignOpen && design ? design : null} onClose={() => setRedesignOpen(false)} />

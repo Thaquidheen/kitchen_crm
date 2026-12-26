@@ -44,7 +44,8 @@ import {
 import { StatusChangeModal } from '../../features/customers/components/StatusChangeModal';
 import { CustomerStarButton } from '../../features/customers/components/CustomerStarButton';
 import { CustomerDesignCard } from '../../features/design/components/CustomerDesignCard';
-import { useGetCustomerDesignJobQuery } from '../../features/design/designAPI';
+import { useGetCustomerDesignJobsQuery } from '../../features/design/designAPI';
+import { designTypeLabel, designTypeOf } from '../../features/design/designTypes';
 import { DesignStatusPill } from '../../features/design/designUi';
 import { ConfirmDialog } from '../../components/shared/ConfirmDialog';
 import { STATUS_PILL } from '../../features/customers/components/CustomerList';
@@ -93,7 +94,9 @@ const CustomerDetailPage: React.FC = () => {
   const changeStatus = useCustomerStatusChange();
   const isAdmin = useIsSuperAdmin();
   const { can, ready: permissionsReady } = usePermissions();
-  const { data: designJob } = useGetCustomerDesignJobQuery(customerId!, { skip: !customerId });
+  // A customer with Kitchen and Wardrobe has a design for each (Kitchen first).
+  const { data: designJobs = [] } = useGetCustomerDesignJobsQuery(customerId!, { skip: !customerId });
+  const designJob = designJobs[0] ?? null;
   const [deleteCustomer, { isLoading: isDeleting }] = useDeleteCustomerMutation();
 
   const [activeTab, setActiveTab] = useState('Overview');
@@ -221,14 +224,17 @@ const CustomerDetailPage: React.FC = () => {
             Customer #{customer.id}
             {customer.place ? ` · ${customer.place}` : ''} · Created {fmtDate(customer.createdAt)}
           </p>
-          {designJob && designJob.designerName && (
-            <div className="mt-1 flex items-center gap-1.5 flex-wrap text-[12px] text-text-700">
-              <span>
-                Designer: <span className="font-semibold text-text-900">{designJob.designerName}</span>
-              </span>
-              <DesignStatusPill status={designJob.status} />
-            </div>
-          )}
+          {designJobs
+            .filter((j) => j.designerName)
+            .map((j) => (
+              <div key={j.id} className="mt-1 flex items-center gap-1.5 flex-wrap text-[12px] text-text-700">
+                <span>
+                  {designJobs.length > 1 ? `${designTypeLabel(designTypeOf(j))}: ` : 'Designer: '}
+                  <span className="font-semibold text-text-900">{j.designerName}</span>
+                </span>
+                <DesignStatusPill status={j.status} />
+              </div>
+            ))}
         </div>
 
         <div className="flex-1" />
@@ -340,6 +346,7 @@ const CustomerDetailPage: React.FC = () => {
               customerId={customer.id}
               customerName={customer.name}
               customerStatus={customer.status}
+              customerProjectTypes={customer.projectTypes}
               isAdmin={isAdmin}
               canUploadDesign={can('customers.upload_design')}
             />
@@ -392,6 +399,8 @@ const CustomerDetailPage: React.FC = () => {
         currentStatus={customer.status as CustomerStatus}
         isSubmitting={isSavingStatus}
         currentDesignerId={designJob?.designerId ?? null}
+        currentWardrobeDesignerId={designJobs.find((j) => j !== designJob && designTypeOf(j) === 'WARDROBE')?.designerId ?? null}
+        customerProjectTypes={customer.projectTypes}
         customerId={customerId}
       />
 

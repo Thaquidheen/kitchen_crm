@@ -43,7 +43,9 @@ import { DesignerPicker, type DesignAssignment } from '../../design/components/D
 import { DesignFilesBox } from '../../design/components/DesignFilesBox';
 import { PlanDocumentsField } from '../../design/components/PlanDocumentsField';
 import { asksAdmin } from '../stageRequestRules';
-import { useGetCustomerDesignJobQuery, useGetDesignMeQuery } from '../../design/designAPI';
+import { useGetCustomerDesignJobsQuery, useGetDesignMeQuery } from '../../design/designAPI';
+import { designTypeLabel, designsByType } from '../../design/designTypes';
+import type { DesignProjectType } from '../../design/types';
 import {
   DESIGN_ACCEPT,
   DESIGN_KINDS_TEXT,
@@ -58,6 +60,7 @@ import {
   defaultDueDate,
   fileLinkProps,
   isApprovedDesign,
+  isOpenDesign,
   quotationGate,
   versionLabel,
 } from '../../design/designUi';
@@ -80,6 +83,10 @@ export interface StatusChangeModalProps {
   isSubmitting?: boolean;
   /** Designer already assigned to this customer's design (preselected when moving to Design). */
   currentDesignerId?: number | null;
+  /** A customer with Kitchen and Wardrobe: the wardrobe design's designer (the one above is the kitchen's). */
+  currentWardrobeDesignerId?: number | null;
+  /** The customer's project types: with Kitchen and Wardrobe there is a design (and a designer) for each. */
+  customerProjectTypes?: ReadonlyArray<string> | null;
   /** The one customer being changed. Lets the modal look at their design; omitted for bulk. */
   customerId?: number;
 }
@@ -113,10 +120,18 @@ export function StatusChangeModal({
   count = 1,
   isSubmitting = false,
   currentDesignerId = null,
+  currentWardrobeDesignerId = null,
+  customerProjectTypes,
   customerId,
 }: StatusChangeModalProps) {
   const [note, setNote] = useState('');
   const [design, setDesign] = useState<DesignAssignment>({
+    designerId: null,
+    dueDate: defaultDueDate(),
+    priority: 'MEDIUM',
+  });
+  // A customer with Kitchen and Wardrobe: the wardrobe design's designer (`design` is the kitchen's).
+  const [wardrobe, setWardrobe] = useState<DesignAssignment>({
     designerId: null,
     dueDate: defaultDueDate(),
     priority: 'MEDIUM',
@@ -136,16 +151,28 @@ export function StatusChangeModal({
 
   // The customer's design decides what Quotation Stage needs, and whether Design Stage is a redesign.
   const watchDesign = isOpen && !isBulk && !!customerId && (toDesign || toQuotation);
-  const { currentData: designJob, isFetching } = useGetCustomerDesignJobQuery(customerId ?? 0, {
+  const { currentData: designJobs, isFetching } = useGetCustomerDesignJobsQuery(customerId ?? 0, {
     skip: !watchDesign,
     refetchOnMountOrArgChange: true,
   });
   // Loading means no answer for THIS customer yet. A refresh in the background (the customer page
   // reloads the design whenever the window gets focus back — which is exactly what happens when
   // the file picker closes) must not swap the form out from under a file being chosen.
-  const loadingDesign = designJob === undefined && isFetching;
-  const customerDesign = watchDesign ? designJob ?? null : null;
-  const gate = quotationGate(customerDesign);
+  const loadingDesign = designJobs === undefined && isFetching;
+  // One entry per design the customer should have (Kitchen first); a customer with both has two.
+  const entries = watchDesign
+    ? designsByType(designJobs ?? [], customerProjectTypes ?? designJobs?.[0]?.customerProjectTypes)
+    : [];
+  const many = entries.length > 1;
+  // Quotation Stage needs every design approved (the owner's rule, 2026-12-24). The window works on
+  // the first one that is not; two that are not are for the Designs page or the customer page.
+  const blocking = entries.filter((e) => quotationGate(e.job) !== 'READY');
+  const focus = blocking[0] ?? entries[0] ?? null;
+  const focusType = focus?.type;
+  const customerDesign = focus?.job ?? null;
+  const twoBlocking = blocking.length > 1;
+  const gate = entries.length > 0 && blocking.length === 0 ? 'READY' : quotationGate(customerDesign);
+  const designWord = many && focusType ? designTypeLabel(focusType).toLowerCase() : 'design';
 
   // Confirmed / Lost take the customer's quotations along: ask the server which ones.
   const movesQuotations = stageMovesQuotations(targetStatus, currentStatus) && targetStatus !== currentStatus;
@@ -171,19 +198,31 @@ export function StatusChangeModal({
     if (isOpen) {
       setNote('');
       setDesign({ designerId: currentDesignerId ?? null, dueDate: defaultDueDate(), priority: 'MEDIUM' });
+      setWardrobe({ designerId: currentWardrobeDesignerId ?? null, dueDate: defaultDueDate(), priority: 'MEDIUM' });
       setPlanFiles([]);
       setDesignFiles([]);
       setApproveId(null);
       const t = setTimeout(() => textareaRef.current?.focus(), 50);
       return () => clearTimeout(t);
     }
-  }, [isOpen, currentDesignerId]);
+  }, [isOpen, currentDesignerId, currentWardrobeDesignerId]);
 
   const trimmed = note.trim();
   // Back from Follow Up to Design or Quotation Stage: staff send the admin a request instead (the
   // note goes with it); the admin answers in Reminders.
   const asksForApproval = !canAssign && asksAdmin(currentStatus, targetStatus);
-  const needsDesigner = toDesign && canAssign && !design.designerId;
+  // With two designs: each one that has no designer (and is not approved) needs one chosen; when both
+  // are approved, at least one is chosen (that one is redone). With one design: as before.
+  const pickFor = (t: DesignProjectType) => (t === 'WARDROBE' && many ? wardrobe : design);
+  const isApproved = (e: (typeof entries)[number]) => !!e.job && isApprovedDesign(e.job.status);
+  const keepsDesigner = (e: (typeof entries)[number]) => !!e.job && isOpenDesign(e.job.status) && !!e.job.designerId;
+  const needsDesigner =
+    toDesign &&
+    canAssign &&
+    (many && !isBulk
+      ? entries.some((e) => !isApproved(e) && !keepsDesigner(e) && !pickFor(e.type).designerId) ||
+        (entries.every(isApproved) && !entries.some((e) => pickFor(e.type).designerId))
+      : !design.designerId);
   // A single move to Quotation Stage is settled here; a bulk one is checked per customer by the server.
   const quotationSingle = toQuotation && !isBulk && !!customerId && !asksForApproval;
   // Asked back to Quotation Stage: the customer's design must already be approved.
@@ -193,11 +232,13 @@ export function StatusChangeModal({
   const settlesOpen =
     quotationSingle &&
     !loadingDesign &&
+    !twoBlocking &&
     gate === 'WITH_DESIGNER' &&
     can('customers.upload_design') &&
     canSettleOpenDesign(customerDesign, { admin: canAssign, coordinator: coordinates });
-  const designBlocks = quotationSingle && !loadingDesign && gate === 'WITH_DESIGNER' && !settlesOpen;
-  const uploadsDesign = quotationSingle && !loadingDesign && (gate === 'NEEDS_DESIGN' || settlesOpen);
+  const designBlocks =
+    quotationSingle && !loadingDesign && (twoBlocking || (gate === 'WITH_DESIGNER' && !settlesOpen));
+  const uploadsDesign = quotationSingle && !loadingDesign && !twoBlocking && (gate === 'NEEDS_DESIGN' || settlesOpen);
   const needsDesign = uploadsDesign && designFiles.length === 0;
   const designTooLarge = uploadsDesign ? uploadSizeProblem(designFiles) : null;
   // Only offered to whoever may add plans: otherwise the stage would save and the plans be refused.
@@ -205,7 +246,7 @@ export function StatusChangeModal({
   const plansTooLarge = handsOverPlans ? uploadSizeProblem(planFiles) : null;
   // Staff cannot send a customer with an approved design back to Design: that is a redesign, the admin's.
   const staffRedesign =
-    toDesign && !canAssign && !isBulk && !asksForApproval && !!customerDesign && isApprovedDesign(customerDesign.status);
+    toDesign && !canAssign && !isBulk && !asksForApproval && entries.length > 0 && entries.every(isApproved);
   const canSubmit =
     trimmed.length > 0 &&
     !staffRedesign &&
@@ -234,8 +275,12 @@ export function StatusChangeModal({
     if (!canSubmit) {return;}
     onConfirm(trimmed, {
       design: toDesign && canAssign ? design : undefined,
+      // In bulk one designer takes every design of each customer; one customer with both gets two choices.
+      wardrobeDesign: toDesign && canAssign ? (isBulk ? design : many ? wardrobe : undefined) : undefined,
       planFiles: handsOverPlans ? planFiles : undefined,
+      planTypes: handsOverPlans && many ? entries.map((e) => e.type) : undefined,
       designFiles: uploadsDesign ? designFiles : undefined,
+      designProjectType: uploadsDesign && many ? focusType : undefined,
       approveQuotationId: chosenApproveId ?? undefined,
     });
   };
@@ -254,7 +299,9 @@ export function StatusChangeModal({
           : designTooLarge || plansTooLarge
             ? designTooLarge || plansTooLarge || undefined
             : designBlocks
-              ? 'The design is still with the designer'
+              ? twoBlocking
+                ? 'Both designs need to be approved first'
+                : `The ${designWord} is still with the designer`
               : undefined;
 
   return (
@@ -392,8 +439,10 @@ export function StatusChangeModal({
           <p className="m-0 mt-4 flex items-start gap-2 px-3 py-2.5 rounded-[10px] text-[12.5px]" style={{ background: 'var(--st-lost-bg)', color: 'var(--st-lost-fg)' }}>
             <Info size={14} className="shrink-0 mt-px" />
             <span>
-              This customer has an approved design ({versionLabel(customerDesign?.version)}). Sending them back to Design is a
-              redesign: ask the admin.
+              {many
+                ? 'This customer’s kitchen and wardrobe designs are approved.'
+                : `This customer has an approved design (${versionLabel(customerDesign?.version)}).`}{' '}
+              Sending them back to Design is a redesign: ask the admin.
             </span>
           </p>
         )}
@@ -410,7 +459,46 @@ export function StatusChangeModal({
             {handsOverPlans && <PlanDocumentsField files={planFiles} onChange={setPlanFiles} disabled={isSubmitting} />}
           </div>
         )}
-        {toDesign && canAssign && (
+        {toDesign && canAssign && many && !isBulk && (
+          // A customer with Kitchen and Wardrobe: a designer for each design (the owner's rule, 2026-12-24).
+          <div className="mt-4 pt-4 border-t border-background-600 space-y-4">
+            {entries.map((e) => {
+              const approvedNow = isApproved(e);
+              const keeps = keepsDesigner(e);
+              return (
+                <div key={e.type} className="space-y-2">
+                  <div className="text-[12.5px] font-semibold text-text-900">{designTypeLabel(e.type)}</div>
+                  {approvedNow && e.job && (
+                    <p className="m-0 flex items-start gap-2 px-3 py-2 rounded-[10px] bg-background-900 border border-background-600 text-[12px] text-text-800">
+                      <Info size={13} className="text-primary-600 shrink-0 mt-px" />
+                      <span>
+                        Approved ({versionLabel(e.job.version)}). Leave the designer empty to keep it; choose one to start{' '}
+                        {versionLabel((e.job.version ?? 1) + 1)}.
+                      </span>
+                    </p>
+                  )}
+                  {keeps && e.job && (
+                    <p className="m-0 text-[12px] text-text-600">
+                      With {e.job.designerName}. Choose another designer only to hand it over.
+                    </p>
+                  )}
+                  <DesignerPicker
+                    value={e.type === 'WARDROBE' ? wardrobe : design}
+                    onChange={e.type === 'WARDROBE' ? setWardrobe : setDesign}
+                  />
+                </div>
+              );
+            })}
+            <p className="m-0 text-[11.5px] text-text-600">
+              Each design goes to the end of its designer’s queue. The note becomes the design brief.
+            </p>
+            <PlanDocumentsField files={planFiles} onChange={setPlanFiles} disabled={isSubmitting} />
+            {planFiles.length > 0 && (
+              <p className="m-0 text-[11.5px] text-text-600">The plan documents are added to both designs.</p>
+            )}
+          </div>
+        )}
+        {toDesign && canAssign && !(many && !isBulk) && (
           <div className="mt-4 pt-4 border-t border-background-600 space-y-3">
             {customerDesign && isApprovedDesign(customerDesign.status) && (
               <p className="m-0 flex items-start gap-2 px-3 py-2.5 rounded-[10px] bg-background-900 border border-background-600 text-[12.5px] text-text-800">
@@ -426,7 +514,7 @@ export function StatusChangeModal({
               <DesignerPicker value={design} onChange={setDesign} />
               <p className="text-[11.5px] text-text-600 mt-1.5">
                 {isBulk
-                  ? 'Each selected customer is added to this designer’s queue. The note becomes the design brief.'
+                  ? 'Each selected customer’s design (kitchen and wardrobe, where they have both) is added to this designer’s queue. The note becomes the design brief.'
                   : 'The design goes to the end of this designer’s queue. The note becomes the design brief.'}
               </p>
             </div>
@@ -463,6 +551,28 @@ export function StatusChangeModal({
               </p>
             ) : loadingDesign ? (
               <div className="h-10 rounded-[10px] bg-background-700 animate-pulse" />
+            ) : twoBlocking ? (
+              <p className="m-0 flex items-start gap-2 px-3 py-2.5 rounded-[10px] text-[12.5px]" style={{ background: 'var(--st-potential-bg)', color: 'var(--st-potential-fg)' }}>
+                <Info size={14} className="shrink-0 mt-px" />
+                <span>
+                  Quotation Stage needs both the kitchen and the wardrobe design approved. Neither is yet: upload them from
+                  the Design boxes on the customer’s page, or approve them in Designs. The customer then moves by itself.
+                </span>
+              </p>
+            ) : gate === 'READY' && many ? (
+              <div className="space-y-1.5">
+                {entries.map((e) =>
+                  e.job ? (
+                    <div key={e.type} className="flex items-center gap-2.5 px-3 py-2 rounded-[10px]" style={{ background: 'var(--st-confirmed-bg)' }}>
+                      <CheckCircle2 size={15} className="shrink-0" style={{ color: 'var(--st-confirmed-fg)' }} />
+                      <span className="min-w-0 flex-1 text-[12.5px]" style={{ color: 'var(--st-confirmed-fg)' }}>
+                        {designTypeLabel(e.type)} {versionLabel(e.job.version)} is approved
+                        {e.job.origin === 'UPLOADED' ? ' (uploaded)' : e.job.designerName ? ` · ${e.job.designerName}` : ''}.
+                      </span>
+                    </div>
+                  ) : null,
+                )}
+              </div>
             ) : gate === 'READY' && customerDesign ? (
               <div className="flex items-center gap-2.5 px-3 py-2.5 rounded-[10px]" style={{ background: 'var(--st-confirmed-bg)' }}>
                 <CheckCircle2 size={15} className="shrink-0" style={{ color: 'var(--st-confirmed-fg)' }} />
@@ -487,9 +597,9 @@ export function StatusChangeModal({
                   <Info size={14} className="text-primary-600 shrink-0 mt-px" />
                   <span>
                     {customerDesign.designerName
-                      ? `The design is with ${customerDesign.designerName} (${DESIGN_STATUS[customerDesign.status]?.label ?? customerDesign.status}). `
-                      : 'No designer has this design yet. '}
-                    Upload the finished design to approve it and move the customer now
+                      ? `The ${designWord} is with ${customerDesign.designerName} (${DESIGN_STATUS[customerDesign.status]?.label ?? customerDesign.status}). `
+                      : `No designer has this ${designWord} yet. `}
+                    Upload the finished {designWord} to approve it and move the customer now
                     {customerDesign.designerName
                       ? ` — ${customerDesign.designerName} is told. Otherwise the customer moves by itself when the admin approves the design in Designs.`
                       : '.'}
@@ -509,7 +619,7 @@ export function StatusChangeModal({
               <p className="m-0 flex items-start gap-2 px-3 py-2.5 rounded-[10px] text-[12.5px]" style={{ background: 'var(--st-potential-bg)', color: 'var(--st-potential-fg)' }}>
                 <Info size={14} className="shrink-0 mt-px" />
                 <span>
-                  The design is still with {customerDesign.designerName ?? 'the designer'} (
+                  The {designWord} is still with {customerDesign.designerName ?? 'the designer'} (
                   {DESIGN_STATUS[customerDesign.status]?.label ?? customerDesign.status}). The customer moves to Quotation Stage
                   automatically when the admin approves it in Designs.
                 </span>
@@ -523,7 +633,9 @@ export function StatusChangeModal({
                   disabled={isSubmitting}
                 />
                 <p className="text-[11.5px] text-text-600 mt-1">
-                  Quotation Stage needs the customer’s design. It is saved to their design history and shown in Designs.
+                  {many
+                    ? `Quotation Stage needs both designs: upload the ${designWord} here. It is saved to its design history and shown in Designs.`
+                    : 'Quotation Stage needs the customer’s design. It is saved to their design history and shown in Designs.'}
                 </p>
               </div>
             )}
