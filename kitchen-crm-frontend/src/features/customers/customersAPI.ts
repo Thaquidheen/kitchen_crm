@@ -166,12 +166,27 @@ export const customersAPI = baseApi.injectEndpoints({
         designerId?: number;
         designDueDate?: string;
         designPriority?: string;
+        /** A customer with Kitchen and Wardrobe: the wardrobe design's designer (the fields above are the kitchen's). */
+        wardrobeDesignerId?: number;
+        wardrobeDesignDueDate?: string;
+        wardrobeDesignPriority?: string;
         /** Moving to CONFIRMED: which completed quotation is approved (the newest when left out). */
         approveQuotationId?: number;
       }
     >(
       {
-        query: ({ id, status, reason, designerId, designDueDate, designPriority, approveQuotationId }) => ({
+        query: ({
+          id,
+          status,
+          reason,
+          designerId,
+          designDueDate,
+          designPriority,
+          wardrobeDesignerId,
+          wardrobeDesignDueDate,
+          wardrobeDesignPriority,
+          approveQuotationId,
+        }) => ({
           url: API_ENDPOINTS.CUSTOMERS.STATUS(id),
           method: 'PATCH',
           params: {
@@ -180,6 +195,9 @@ export const customersAPI = baseApi.injectEndpoints({
             ...(designerId ? { designerId } : {}),
             ...(designDueDate ? { designDueDate } : {}),
             ...(designPriority ? { designPriority } : {}),
+            ...(wardrobeDesignerId ? { wardrobeDesignerId } : {}),
+            ...(wardrobeDesignDueDate ? { wardrobeDesignDueDate } : {}),
+            ...(wardrobeDesignPriority ? { wardrobeDesignPriority } : {}),
             ...(approveQuotationId ? { approveQuotationId } : {}),
           },
         }),

@@ -352,6 +352,12 @@ export function CustomersPage() {
             ? pageData?.content?.find((c) => c.id === selectedCustomers[0])?.status
             : undefined
         }
+        // One row ticked: a customer with Kitchen and Wardrobe gets a designer picker per design.
+        customerProjectTypes={
+          selectedCustomers.length === 1
+            ? pageData?.content?.find((c) => c.id === selectedCustomers[0])?.projectTypes
+            : undefined
+        }
       />
 
       {/* Customer Form Modal */}

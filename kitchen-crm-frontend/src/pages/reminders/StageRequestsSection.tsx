@@ -9,6 +9,8 @@ import toast from 'react-hot-toast';
 import { Check, X } from 'lucide-react';
 import { useDecideStageRequestMutation, useGetStageRequestsQuery, type CustomerStageRequest } from '@/features/customers/stageRequestsAPI';
 import { approvalEffectText, stageMoveText } from '@/features/customers/stageRequestRules';
+import { customerDesignTypes, designTypeLabel } from '@/features/design/designTypes';
+import type { DesignProjectType } from '@/features/design/types';
 
 const card = 'bg-background-800 border border-background-600 rounded-[14px]';
 
@@ -25,13 +27,22 @@ export const StageRequestsSection: React.FC = () => {
   });
   const [decide, { isLoading: saving }] = useDecideStageRequestMutation();
   const [notes, setNotes] = useState<Record<number, string>>({});
+  // Back to Design Stage for a customer with Kitchen and Wardrobe: which designs reopen (none ticked yet).
+  const [redo, setRedo] = useState<Record<number, DesignProjectType[]>>({});
+  const asksWhich = (r: CustomerStageRequest) =>
+    r.toStage === 'DESIGN_STAGE' && customerDesignTypes(r.customerProjectTypes).length > 1;
 
   const open = rows.filter((r) => r.status === 'PENDING');
   const answered = rows.filter((r) => r.status !== 'PENDING');
 
   const answer = async (r: CustomerStageRequest, approve: boolean) => {
     try {
-      const res = await decide({ id: r.id, approve, note: notes[r.id]?.trim() || undefined }).unwrap();
+      const res = await decide({
+        id: r.id,
+        approve,
+        note: notes[r.id]?.trim() || undefined,
+        designTypes: approve && asksWhich(r) ? redo[r.id] ?? [] : undefined,
+      }).unwrap();
       toast.success(approve ? res.message || 'Approved' : 'Refused: the customer stays in Follow Up');
     } catch (e: any) {
       toast.error(e?.message || e?.data?.message || 'Failed to save the answer');
@@ -79,13 +90,34 @@ export const StageRequestsSection: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => answer(r, true)}
-                      disabled={saving}
+                      disabled={saving || (asksWhich(r) && !(redo[r.id]?.length))}
+                      title={asksWhich(r) && !(redo[r.id]?.length) ? 'Choose which design to redo' : undefined}
                       className="btn-raised-accent inline-flex items-center gap-1 h-8 px-3 rounded-[9px] text-[12.5px] font-semibold disabled:opacity-60"
                     >
                       <Check size={13} /> Approve
                     </button>
                   </div>
                 </div>
+                {asksWhich(r) && (
+                  <div className="mt-2 flex items-center gap-3 flex-wrap text-[12.5px] text-text-800">
+                    <span className="text-text-600">Redo:</span>
+                    {customerDesignTypes(r.customerProjectTypes).map((t) => (
+                      <label key={t} className="inline-flex items-center gap-1.5 cursor-pointer select-none">
+                        <input
+                          type="checkbox"
+                          checked={redo[r.id]?.includes(t) ?? false}
+                          onChange={(e) =>
+                            setRedo((m) => {
+                              const now = m[r.id] ?? [];
+                              return { ...m, [r.id]: e.target.checked ? [...now, t] : now.filter((x) => x !== t) };
+                            })
+                          }
+                        />
+                        {designTypeLabel(t)}
+                      </label>
+                    ))}
+                  </div>
+                )}
                 <input
                   id={`stage-request-note-${r.id}`}
                   value={notes[r.id] ?? ''}

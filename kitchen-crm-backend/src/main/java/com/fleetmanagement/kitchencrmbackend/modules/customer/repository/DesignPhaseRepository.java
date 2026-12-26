@@ -16,7 +16,8 @@ import java.util.Optional;
 @Repository
 public interface DesignPhaseRepository extends JpaRepository<DesignPhase, Long> {
 
-    Optional<DesignPhase> findByCustomerId(Long customerId);
+    /** The customer's newest design (a customer with Kitchen and Wardrobe has two). */
+    Optional<DesignPhase> findFirstByCustomerIdOrderByIdDesc(Long customerId);
 
     List<DesignPhase> findByDesignStatus(DesignPhase.DesignStatus status);
 

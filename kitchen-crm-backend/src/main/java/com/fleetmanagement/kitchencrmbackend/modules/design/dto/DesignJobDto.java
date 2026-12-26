@@ -16,6 +16,8 @@ import lombok.Setter;
 public class DesignJobDto {
     private Long id;
     private Long customerId;
+    /** KITCHEN or WARDROBE: a customer with both has a design for each. */
+    private String projectType;
     private String customerName;
     /** The customer's project types (Kitchen, Wardrobe), shown as tags next to the name. */
     private List<Customer.ProjectType> customerProjectTypes;

@@ -34,6 +34,7 @@ import { fmtReminderDateTime } from '../../utils/reminderFormat';
 import { latestReplyFromOtherSide, unreadRepliesFor } from '../../features/task-management/components/TaskReplyThread';
 import { useGetDesignAttentionQuery, useGetDesignMeQuery, useGetMyDesignFeedQuery } from '../../features/design/designAPI';
 import { designNewsText } from '../../features/design/designUi';
+import { designTypeLabel, designTypeOf } from '../../features/design/designTypes';
 import type { DesignJob } from '../../features/design/types';
 import { useGetQuotationWorkFeedQuery, useGetQuotationWorkMeQuery } from '../../features/quotation-work/quotationWorkAPI';
 import { quotationNewsText } from '../../features/quotation-work/quotationWorkRules';
@@ -499,7 +500,10 @@ export function NotificationBell({ enabled }: { enabled: boolean }) {
         </p>
         <p className="text-[12.5px] text-text-900 mt-0.5 line-clamp-2 break-words">{designNewsText(job, designSide)}</p>
         <p className="text-[11.5px] text-text-600 mt-0.5">
-          {designSide === 'admin' ? `Design · ${job.designerName ?? 'no designer'}` : 'Your design'} · tap to open
+          {designSide === 'admin'
+            ? `${designTypeLabel(designTypeOf(job))} · ${job.designerName ?? 'no designer'}`
+            : `Your ${designTypeLabel(designTypeOf(job)).toLowerCase()}`}{' '}
+          · tap to open
         </p>
       </button>
     </div>

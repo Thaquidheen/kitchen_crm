@@ -28,6 +28,7 @@ import {
   useUpdateDesignJobMutation,
   useUploadDesignFileMutation,
   useUploadPlanDocumentsMutation,
+  useSetDesignProjectTypeMutation,
 } from '../designAPI';
 import { DESIGN_ACCEPT, PLAN_ACCEPT, designFilesHeading, isDesignFileName } from '../designFiles';
 import {
@@ -51,7 +52,8 @@ import { DesignNotesThread } from './DesignNotesThread';
 import { DesignRequirementSheet } from './DesignRequirementSheet';
 import { RedesignModal } from './RedesignModal';
 import { UploadDesignModal } from './UploadDesignModal';
-import type { DesignFile, DesignPriority, DesignStatus } from '../types';
+import { customerDesignTypes, designTypeLabel, designTypeOf } from '../designTypes';
+import type { DesignFile, DesignJob, DesignPriority, DesignProjectType, DesignStatus } from '../types';
 
 interface Props {
   jobId: number | null;
@@ -101,6 +103,41 @@ const FileRow: React.FC<{ file: DesignFile; tag?: string; onRemove?: () => void;
     )}
   </div>
 );
+
+/**
+ * Which of the customer's designs this is. For a customer with Kitchen and Wardrobe the admin can
+ * correct it (an older design was saved as the kitchen design for everyone).
+ */
+const DesignTypeControl: React.FC<{ job: DesignJob; admin: boolean }> = ({ job, admin }) => {
+  const [setType, { isLoading }] = useSetDesignProjectTypeMutation();
+  const type = designTypeOf(job);
+  const types = customerDesignTypes(job.customerProjectTypes);
+  if (!admin || types.length < 2) {
+    return <ProjectTypeTags types={[type]} className="mr-2 align-middle" />;
+  }
+  return (
+    <select
+      aria-label="Which design this is"
+      value={type}
+      disabled={isLoading}
+      onChange={async (e) => {
+        try {
+          await setType({ id: job.id, projectType: e.target.value as DesignProjectType }).unwrap();
+          toast.success(`This is now the ${designTypeLabel(e.target.value as DesignProjectType).toLowerCase()}`);
+        } catch (err: any) {
+          toast.error(err?.message || err?.data?.message || 'Could not change the design');
+        }
+      }}
+      className="mr-2 align-middle h-[26px] px-2 rounded-[8px] border border-background-600 bg-background-900 text-[12px] font-semibold text-text-900"
+    >
+      {types.map((t) => (
+        <option key={t} value={t}>
+          {designTypeLabel(t)}
+        </option>
+      ))}
+    </select>
+  );
+};
 
 export const DesignJobDrawer: React.FC<Props> = ({ jobId, viewer, onClose }) => {
   const { data: job, isLoading } = useGetDesignJobQuery(jobId ?? 0, {
@@ -363,7 +400,7 @@ export const DesignJobDrawer: React.FC<Props> = ({ jobId, viewer, onClose }) => 
                 </Link>
               </div>
               <div className="text-[12.5px] text-text-600">
-                <ProjectTypeTags types={job.customerProjectTypes} className="mr-2 align-middle" />
+                <DesignTypeControl job={job} admin={viewer === 'admin'} />
                 Designer: <span className="font-semibold text-text-900">{job.designerName ?? 'Not assigned'}</span>
                 {job.assignedAt ? ` · assigned ${fmtReminderDateTime(job.assignedAt)}` : ''}
                 {job.completedAt ? ` · completed ${fmtReminderDateTime(job.completedAt)}` : ''}
@@ -713,7 +750,14 @@ export const DesignJobDrawer: React.FC<Props> = ({ jobId, viewer, onClose }) => 
       <UploadDesignModal
         target={
           uploadFinalOpen && job
-            ? { customerId: job.customerId, customerName: job.customerName, customerStatus: job.customerStatus, design: job }
+            ? {
+                customerId: job.customerId,
+                customerName: job.customerName,
+                customerStatus: job.customerStatus,
+                design: job,
+                projectType: designTypeOf(job),
+                designCount: customerDesignTypes(job.customerProjectTypes).length,
+              }
             : null
         }
         onClose={() => setUploadFinalOpen(false)}

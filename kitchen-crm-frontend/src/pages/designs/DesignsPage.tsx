@@ -82,6 +82,16 @@ import {
 } from '@/features/design/components/DesignFilterControls';
 import { DesignerPicker, type DesignAssignment } from '@/features/design/components/DesignerPicker';
 import { DesignLibrary } from '@/features/design/components/DesignLibrary';
+import { DesignTypeSwitch } from '@/features/design/components/DesignTypeSwitch';
+import {
+  customerDesignTypes,
+  designKey,
+  designTypeLabel,
+  designTypeOf,
+  inTypeSwitch,
+  libraryDesignRows,
+  parseTypeSwitch,
+} from '@/features/design/designTypes';
 import { PlanDocumentsField } from '@/features/design/components/PlanDocumentsField';
 import { NoAccess } from '@/features/permissions/NoAccess';
 import { ProjectTypeTags } from '@/features/customers/components/ProjectTypeTags';
@@ -132,7 +142,8 @@ const JobRowView: React.FC<
             <span className="text-[11px] font-bold text-text-500 tabular-nums w-5 shrink-0">#{position}</span>
           )}
           <span className="text-[13px] font-semibold text-text-900 truncate">{job.customerName}</span>
-          <ProjectTypeTags types={job.customerProjectTypes} size="xs" />
+          {/* Which of the customer's designs this card is: kitchen or wardrobe. */}
+          <ProjectTypeTags types={[designTypeOf(job)]} size="xs" />
           {isNew && (
             <span
               className="shrink-0 text-[10px] font-bold uppercase tracking-wide px-1.5 py-[1px] rounded-full"
@@ -450,6 +461,7 @@ const AssignModal: React.FC<{ customer: UnassignedDesignCustomer | null; onClose
     try {
       job = await assign({
         customerId: customer.customerId,
+        projectType: customer.projectType ?? undefined,
         designerId: value.designerId,
         dueDate: value.dueDate || undefined,
         priority: value.priority,
@@ -473,7 +485,18 @@ const AssignModal: React.FC<{ customer: UnassignedDesignCustomer | null; onClose
     onClose();
   };
   return (
-    <Modal isOpen={customer !== null} onClose={onClose} title={customer ? `Assign designer · ${customer.customerName}` : ''} size="md">
+    <Modal
+      isOpen={customer !== null}
+      onClose={onClose}
+      title={
+        customer
+          ? `Assign designer · ${customer.customerName}${
+              (customer.designCount ?? 1) > 1 && customer.projectType ? ` · ${designTypeLabel(customer.projectType)}` : ''
+            }`
+          : ''
+      }
+      size="md"
+    >
       <ModalBody>
         <div className="space-y-3">
           <DesignerPicker value={value} onChange={setValue} />
@@ -524,14 +547,23 @@ const DesignsPage: React.FC = () => {
 
   const poll = { pollingInterval: 20000, refetchOnFocus: true, refetchOnMountOrArgChange: true } as const;
   // The second view needs the finished designs too, so they are always loaded for whoever manages.
-  const { data: jobs = [], isLoading: jobsLoading } = useGetDesignJobsQuery(
+  const { data: allJobs = [], isLoading: jobsLoading } = useGetDesignJobsQuery(
     { includeClosed: manages || showClosed },
     { ...poll, skip: !mayView },
   );
   const isLoading = jobsLoading || !mayView;
   const { data: designers = [] } = useGetDesignersQuery(undefined, { ...poll, skip: !manages });
-  const { data: unassigned = [] } = useGetUnassignedDesignsQuery(undefined, { ...poll, skip: !manages || !mayView });
+  const { data: allUnassigned = [] } = useGetUnassignedDesignsQuery(undefined, { ...poll, skip: !manages || !mayView });
   const { data: library = [] } = useGetDesignLibraryQuery(undefined, { pollingInterval: 60000, skip: !manages || !mayView });
+  // Kitchen / Wardrobe (?type=). On the work board it narrows the cards like the search filters do
+  // (queues keep their real order, and dragging waits until every design is shown); the Customer
+  // designs table shows one row per design of that kind.
+  const typeSwitch = parseTypeSwitch(searchParams.get('type'));
+  const typed = typeSwitch !== 'ALL';
+  const jobs = allJobs;
+  const unassigned = allUnassigned;
+  const unassignedType = (c: UnassignedDesignCustomer) => c.projectType ?? customerDesignTypes(c.customerProjectTypes)[0];
+  const libraryRows = useMemo(() => libraryDesignRows(library, typeSwitch), [library, typeSwitch]);
 
   const openJobId = Number(searchParams.get('job') ?? 0) || null;
   const setParam = (key: string, value: string | null) => {
@@ -570,11 +602,12 @@ const DesignsPage: React.FC = () => {
     return m;
   }, [work]);
   // Finished designs the customer table does not already show (cancelled, or the customer is in another stage).
+  // A customer with both has two designs: each is matched by customer and type.
   const otherFinished = useMemo(() => {
-    const listed = new Set(library.map((r) => r.customerId));
-    return closed.filter((j) => !listed.has(j.customerId));
-  }, [closed, library]);
-  const missing = useMemo(() => library.filter((r) => !r.design).length, [library]);
+    const listed = new Set(libraryRows.map((r) => designKey(r.customerId, r.projectType)));
+    return closed.filter((j) => !listed.has(designKey(j.customerId, designTypeOf(j))));
+  }, [closed, libraryRows]);
+  const missing = useMemo(() => libraryRows.filter((r) => !r.design).length, [libraryRows]);
   // The board's Completed column: designs approved lately, newest first (the closed designs are
   // loaded for whoever manages, as above).
   // Re-checked every hour too: a board left open drops a design once its 14 days are over.
@@ -591,19 +624,26 @@ const DesignsPage: React.FC = () => {
 
   // Search and filters: they narrow the cards this person already sees, never add to them.
   const [filter, setFilter] = useState<BoardFilter>(NO_BOARD_FILTER);
-  const filtering = isBoardFiltered(filter);
+  const filtering = isBoardFiltered(filter) || typed;
   // Following a designer link (sidebar) shows the whole board at that designer's column.
   useEffect(() => {
     if (focusDesigner) {setFilter(NO_BOARD_FILTER);}
   }, [focusDesigner]);
-  const keepJob = useCallback((j: DesignJob) => boardJobMatches(j, filter), [filter]);
+  const keepJob = useCallback(
+    (j: DesignJob) => inTypeSwitch(designTypeOf(j), typeSwitch) && boardJobMatches(j, filter),
+    [filter, typeSwitch],
+  );
   const matches = filtering ? keepJob : undefined;
-  const reorderHint = onlyBoardSearch(filter) ? 'Clear the search to reorder' : 'Clear the filters to reorder';
+  const reorderHint = typed
+    ? 'Show all designs to reorder'
+    : onlyBoardSearch(filter)
+      ? 'Clear the search to reorder'
+      : 'Clear the filters to reorder';
   /** A column's count: "x of y" while filtered. */
   const countText = (shown: number, total: number) => (filtering ? `${shown} of ${total}` : total);
   const pick = <T,>(list: T[], keep: (item: T) => boolean): T[] => (filtering ? list.filter(keep) : list);
   const reviewShown = pick(review, keepJob);
-  const unassignedShown = pick(unassigned, (c) => boardCustomerMatches(c, filter));
+  const unassignedShown = pick(unassigned, (c) => inTypeSwitch(unassignedType(c), typeSwitch) && boardCustomerMatches(c, filter));
   const completedShown = pick(completed, keepJob);
   const closedShown = pick(closed, keepJob);
   // A designer's own queue keeps each design's place (#3 stays #3) when others are filtered out.
@@ -639,7 +679,17 @@ const DesignsPage: React.FC = () => {
   );
   const noMatch = (
     <div className={card}>
-      <NoMatch message="No design or customer here matches the search and filters." onClear={() => setFilter(NO_BOARD_FILTER)} />
+      <NoMatch
+        message={
+          typed
+            ? `No ${typeSwitch === 'WARDROBE' ? 'wardrobe' : 'kitchen'} design here matches.`
+            : 'No design or customer here matches the search and filters.'
+        }
+        onClear={() => {
+          setFilter(NO_BOARD_FILTER);
+          setParam('type', null);
+        }}
+      />
     </div>
   );
   // What waits for this person: an admin also reviews, Admin staff only assign.
@@ -726,7 +776,7 @@ const DesignsPage: React.FC = () => {
               'designs',
               'Customer designs',
               <span className={countBadge} title={missing > 0 ? `${missing} without a design saved` : undefined}>
-                {missing > 0 ? `${missing} missing` : library.length}
+                {missing > 0 ? `${missing} missing` : libraryRows.length}
               </span>,
             )}
           </div>
@@ -738,11 +788,18 @@ const DesignsPage: React.FC = () => {
         )}
       </div>
 
+      <div className="mb-3">
+        <DesignTypeSwitch
+          value={typeSwitch}
+          onChange={(v) => setParam('type', v === 'ALL' ? null : v.toLowerCase())}
+        />
+      </div>
+
       {isLoading ? (
         <div className={`${card} p-6 animate-pulse h-40`} />
       ) : manages ? (
         view === 'designs' ? (
-          <DesignLibrary onOpen={openJob} otherFinished={otherFinished} canRedesign={isAdmin} />
+          <DesignLibrary onOpen={openJob} otherFinished={otherFinished} canRedesign={isAdmin} typeSwitch={typeSwitch} />
         ) : designers.length === 0 && unassigned.length === 0 && review.length === 0 && completed.length === 0 ? (
           <div className={`${card} px-6 py-12 text-center`}>
             <Palette size={26} className="mx-auto text-text-500" />
@@ -804,13 +861,17 @@ const DesignsPage: React.FC = () => {
                     <div className={columnBody}>
                       {unassignedShown.map((c) => (
                         <div
-                          key={c.customerId}
+                          key={`${c.customerId}:${c.projectType ?? ''}`}
                           className="flex items-center gap-2 pl-2.5 pr-1.5 py-1.5 rounded-[11px] border border-background-600 bg-background-900"
                         >
                           <div className="min-w-0 flex-1">
                             <div className="flex items-center gap-1.5 min-w-0">
                               <span className="text-[13px] font-semibold text-text-900 truncate">{c.customerName}</span>
-                              <ProjectTypeTags types={c.customerProjectTypes} size="xs" />
+                              {/* Which design waits: a customer with both can wait twice. */}
+                              <ProjectTypeTags
+                                types={c.projectType ? [c.projectType] : c.customerProjectTypes}
+                                size="xs"
+                              />
                             </div>
                             {c.customerPlace && <div className="text-[11.5px] text-text-500 truncate">{c.customerPlace}</div>}
                           </div>
@@ -840,7 +901,7 @@ const DesignsPage: React.FC = () => {
                     jobs={queues[i]}
                     onOpen={openJob}
                     readOnly={!isAdmin}
-                    matches={onlyDesignerFilter(filter) && filter.designerId === d.id ? undefined : matches}
+                    matches={!typed && onlyDesignerFilter(filter) && filter.designerId === d.id ? undefined : matches}
                     reorderHint={reorderHint}
                   />
                 ))}

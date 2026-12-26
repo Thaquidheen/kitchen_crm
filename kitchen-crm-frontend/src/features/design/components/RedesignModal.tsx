@@ -12,6 +12,7 @@ import { defaultDueDate, redesignKeepsStage, versionLabel } from '../designUi';
 import { DesignerPicker, type DesignAssignment } from './DesignerPicker';
 import { PlanDocumentsField } from './PlanDocumentsField';
 import type { DesignJob } from '../types';
+import { customerDesignTypes, designTypeLabel, designTypeOf } from '../designTypes';
 
 interface Props {
   /** The approved design to redo. Null keeps the modal closed. */
@@ -76,7 +77,18 @@ export const RedesignModal: React.FC<Props> = ({ job, onClose }) => {
   };
 
   return (
-    <Modal isOpen={job !== null} onClose={onClose} title={job ? `Request redesign · ${job.customerName}` : 'Request redesign'} size="md">
+    <Modal
+      isOpen={job !== null}
+      onClose={onClose}
+      title={
+        job
+          ? `Request redesign · ${job.customerName}${
+              customerDesignTypes(job.customerProjectTypes).length > 1 ? ` · ${designTypeLabel(designTypeOf(job))}` : ''
+            }`
+          : 'Request redesign'
+      }
+      size="md"
+    >
       <ModalBody>
         {job && (
           <div className="space-y-3.5">

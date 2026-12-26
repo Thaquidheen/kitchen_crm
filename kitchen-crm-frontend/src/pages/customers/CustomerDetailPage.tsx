@@ -44,8 +44,9 @@ import {
 import { StatusChangeModal } from '../../features/customers/components/StatusChangeModal';
 import { CustomerStarButton } from '../../features/customers/components/CustomerStarButton';
 import { CustomerDesignCard } from '../../features/design/components/CustomerDesignCard';
-import { useGetCustomerDesignJobQuery } from '../../features/design/designAPI';
-import { DesignStatusPill } from '../../features/design/designUi';
+import { useGetCustomerDesignJobsQuery } from '../../features/design/designAPI';
+import { customerDesignTypes, designTypeLabel, designTypeOf, designsByType } from '../../features/design/designTypes';
+import { DesignStatusPill, isOpenDesign } from '../../features/design/designUi';
 import { ConfirmDialog } from '../../components/shared/ConfirmDialog';
 import { STATUS_PILL } from '../../features/customers/components/CustomerList';
 import { ProjectNetworkChips } from '../../features/customers/components/ProjectNetworkChips';
@@ -93,7 +94,15 @@ const CustomerDetailPage: React.FC = () => {
   const changeStatus = useCustomerStatusChange();
   const isAdmin = useIsSuperAdmin();
   const { can, ready: permissionsReady } = usePermissions();
-  const { data: designJob } = useGetCustomerDesignJobQuery(customerId!, { skip: !customerId });
+  // A customer with Kitchen and Wardrobe has a design for each (Kitchen first).
+  const { data: designJobs = [] } = useGetCustomerDesignJobsQuery(customerId!, { skip: !customerId });
+  // The pickers start with the designer only of a design still being made (never an approved one:
+  // left empty, an approved design is kept).
+  const designOf = (t: 'KITCHEN' | 'WARDROBE') =>
+    designsByType(designJobs, customer?.projectTypes).find((e) => e.type === t)?.job ?? null;
+  const openDesigner = (j: ReturnType<typeof designOf>) =>
+    j && isOpenDesign(j.status) && j.designerId ? j.designerId : null;
+  const firstType = customerDesignTypes(customer?.projectTypes)[0];
   const [deleteCustomer, { isLoading: isDeleting }] = useDeleteCustomerMutation();
 
   const [activeTab, setActiveTab] = useState('Overview');
@@ -221,14 +230,17 @@ const CustomerDetailPage: React.FC = () => {
             Customer #{customer.id}
             {customer.place ? ` · ${customer.place}` : ''} · Created {fmtDate(customer.createdAt)}
           </p>
-          {designJob && designJob.designerName && (
-            <div className="mt-1 flex items-center gap-1.5 flex-wrap text-[12px] text-text-700">
-              <span>
-                Designer: <span className="font-semibold text-text-900">{designJob.designerName}</span>
-              </span>
-              <DesignStatusPill status={designJob.status} />
-            </div>
-          )}
+          {designJobs
+            .filter((j) => j.designerName)
+            .map((j) => (
+              <div key={j.id} className="mt-1 flex items-center gap-1.5 flex-wrap text-[12px] text-text-700">
+                <span>
+                  {designJobs.length > 1 ? `${designTypeLabel(designTypeOf(j))}: ` : 'Designer: '}
+                  <span className="font-semibold text-text-900">{j.designerName}</span>
+                </span>
+                <DesignStatusPill status={j.status} />
+              </div>
+            ))}
         </div>
 
         <div className="flex-1" />
@@ -340,6 +352,7 @@ const CustomerDetailPage: React.FC = () => {
               customerId={customer.id}
               customerName={customer.name}
               customerStatus={customer.status}
+              customerProjectTypes={customer.projectTypes}
               isAdmin={isAdmin}
               canUploadDesign={can('customers.upload_design')}
             />
@@ -391,7 +404,9 @@ const CustomerDetailPage: React.FC = () => {
         targetStatus={pendingStatus}
         currentStatus={customer.status as CustomerStatus}
         isSubmitting={isSavingStatus}
-        currentDesignerId={designJob?.designerId ?? null}
+        currentDesignerId={openDesigner(designOf(firstType))}
+        currentWardrobeDesignerId={firstType === 'KITCHEN' ? openDesigner(designOf('WARDROBE')) : null}
+        customerProjectTypes={customer.projectTypes}
         customerId={customerId}
       />
 

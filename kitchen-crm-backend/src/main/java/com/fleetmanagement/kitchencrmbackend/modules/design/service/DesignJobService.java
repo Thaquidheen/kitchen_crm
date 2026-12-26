@@ -42,8 +42,15 @@ public interface DesignJobService {
      */
     ApiResponse<Long> customerOfJob(Long jobId, Long callerId, boolean admin, boolean coordinator);
 
-    /** Summary of a customer's design job (no notes/files) — readable by any signed-in staff. */
+    /** Summary of a customer's design job (no notes/files) — readable by any signed-in staff. Their first design (Kitchen first). */
     ApiResponse<DesignJobDto> getForCustomer(Long customerId);
+
+    /** All of a customer's designs, one per project type they have a design for, Kitchen first (no conversation). */
+    ApiResponse<List<DesignJobDto>> getAllForCustomer(Long customerId);
+
+    /** What the admin chose for one of the customer's designs when moving them into Design Stage. */
+    record DesignChoice(Long designerId, LocalDate dueDate, String priority) {
+    }
 
     ApiResponse<List<Map<String, Object>>> unassignedCustomers();
 
@@ -57,6 +64,15 @@ public interface DesignJobService {
      */
     String ensureAssignedForDesignStage(Customer customer, Long designerId, LocalDate dueDate, String priority,
                                         String brief, Long byUserId, boolean canAssign);
+
+    /**
+     * The same for a customer with a design per project type: {@code choices} holds what was chosen
+     * per type (KITCHEN / WARDROBE). A type left out keeps the design it has (approved, or with its
+     * designer); every design that still needs a designer must get one. Everything is validated
+     * before anything is written.
+     */
+    String ensureAssignedForDesignStage(Customer customer, Map<String, DesignChoice> choices, String brief,
+                                        Long byUserId, boolean canAssign);
 
     /**
      * Called by the customer status change when moving to Quotation Stage: null when the customer
@@ -78,6 +94,26 @@ public interface DesignJobService {
      * as its next version, with no designer yet, so it waits under To assign for the admin to choose.
      */
     void reopenForRequest(Customer customer, String brief, Long byUserId);
+
+    /** The same for the chosen designs only (KITCHEN / WARDROBE); null or empty reopens every one. */
+    void reopenForRequest(Customer customer, String brief, Long byUserId, java.util.Collection<String> types);
+
+    /**
+     * Which designs a request back to Design Stage would reopen, or an error: a type the customer does
+     * not have, or (for a customer with both) none chosen.
+     */
+    String checkReopenTypes(Customer customer, java.util.Collection<String> types);
+
+    /**
+     * The customer's project types were saved. A type they no longer have: its designs become the
+     * remaining type when that is their only one and it has no design yet (a correction, such as
+     * Kitchen to Wardrobe); otherwise an open design of it is cancelled (it leaves the designer's
+     * queue). Nothing happens when the types did not change.
+     */
+    void projectTypesChanged(Customer customer, String previousProjectTypes);
+
+    /** The admin corrects which project type a design is for (KITCHEN / WARDROBE). */
+    ApiResponse<DesignJobDto> setProjectType(Long jobId, String projectType);
 
     /** Customers at Quotation Stage or later with their design, or none when it was never uploaded. */
     ApiResponse<List<DesignLibraryRowDto>> library();
@@ -119,6 +155,10 @@ public interface DesignJobService {
     ApiResponse<DesignJobDto> uploadCustomerPlanDocuments(Long customerId, MultipartFile[] files, Long callerId,
                                                           String callerName, boolean admin);
 
+    /** The same for one of the customer's designs (KITCHEN / WARDROBE; may be left out when they have one). */
+    ApiResponse<DesignJobDto> uploadCustomerPlanDocuments(Long customerId, String projectType, MultipartFile[] files,
+                                                          Long callerId, String callerName, boolean admin);
+
     /**
      * Plan documents: the admin and admin staff. Design files of the version in work: the admin,
      * its designer, and admin staff for a file they uploaded themselves.
@@ -137,6 +177,14 @@ public interface DesignJobService {
     ApiResponse<DesignJobDto> uploadCustomerDesign(Long customerId, MultipartFile[] files, String note,
                                                    boolean moveToQuotation, Long callerId, String callerName,
                                                    boolean admin, boolean coordinator);
+
+    /**
+     * The same for one of the customer's designs (KITCHEN / WARDROBE; may be left out when they have
+     * one). A customer with both moves to Quotation Stage only once both designs are approved.
+     */
+    ApiResponse<DesignJobDto> uploadCustomerDesign(Long customerId, String projectType, MultipartFile[] files,
+                                                   String note, boolean moveToQuotation, Long callerId,
+                                                   String callerName, boolean admin, boolean coordinator);
 
     ApiResponse<List<DesignerSummaryDto>> designers();
 

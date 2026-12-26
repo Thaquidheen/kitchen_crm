@@ -10,6 +10,8 @@ export { NEEDS_APPROVAL, needsApproval, asksAdmin } from './stageRequestRules';
 export type StageRequestStatus = 'PENDING' | 'APPROVED' | 'REFUSED' | 'CANCELLED';
 
 export interface CustomerStageRequest {
+  /** The customer's project types: with Kitchen and Wardrobe, approving a move back to Design asks which design reopens. */
+  customerProjectTypes?: string[] | null;
   id: number;
   customerId: number;
   customerName?: string | null;
@@ -64,7 +66,13 @@ export const stageRequestsAPI = baseApi.injectEndpoints({
     }),
     decideStageRequest: builder.mutation<
       { request: CustomerStageRequest; message: string },
-      { id: number; approve: boolean; note?: string }
+      {
+        id: number;
+        approve: boolean;
+        note?: string;
+        /** Back to Design Stage for a customer with Kitchen and Wardrobe: which designs reopen. */
+        designTypes?: Array<'KITCHEN' | 'WARDROBE'>;
+      }
     >({
       query: ({ id, ...body }) => ({ url: `/customer-stage-requests/${id}/decide`, method: 'PUT', body }),
       transformResponse: unwrapWithMessage('Failed to save the answer'),

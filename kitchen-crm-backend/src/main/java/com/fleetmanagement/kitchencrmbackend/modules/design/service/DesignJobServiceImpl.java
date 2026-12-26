@@ -23,6 +23,7 @@ import com.fleetmanagement.kitchencrmbackend.modules.design.entity.DesignPhaseVe
 import com.fleetmanagement.kitchencrmbackend.modules.design.repository.DesignJobRepository;
 import com.fleetmanagement.kitchencrmbackend.modules.design.repository.DesignPhaseNoteRepository;
 import com.fleetmanagement.kitchencrmbackend.modules.design.repository.DesignPhaseVersionRepository;
+import com.fleetmanagement.kitchencrmbackend.modules.design.rules.DesignTypes;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
@@ -202,7 +203,8 @@ public class DesignJobServiceImpl implements DesignJobService {
     @Override
     @Transactional(readOnly = true)
     public ApiResponse<DesignJobDto> getForCustomer(Long customerId) {
-        List<DesignPhase> jobs = jobRepository.findByCustomerNewestFirst(customerId);
+        Customer customer = customerRepository.findById(customerId).orElse(null);
+        List<DesignPhase> jobs = customer == null ? List.of() : latestJobs(customer);
         if (jobs.isEmpty()) {
             return ApiResponse.success("No design job", null);
         }
@@ -213,17 +215,50 @@ public class DesignJobServiceImpl implements DesignJobService {
 
     @Override
     @Transactional(readOnly = true)
-    public ApiResponse<List<Map<String, Object>>> unassignedCustomers() {
-        List<Map<String, Object>> rows = new ArrayList<>();
-        for (Customer c : jobRepository.findUnassignedDesignCustomers(CustomerStatus.DESIGN_STAGE,
-                DesignStatus.CANCELLED)) {
-            Map<String, Object> row = new LinkedHashMap<>();
-            row.put("customerId", c.getId());
-            row.put("customerName", c.getName());
-            row.put("customerProjectTypes", ProjectTypes.list(c.getProjectTypes()));
-            row.put("customerPlace", c.getPlace());
-            rows.add(row);
+    public ApiResponse<List<DesignJobDto>> getAllForCustomer(Long customerId) {
+        Customer customer = customerRepository.findById(customerId).orElse(null);
+        if (customer == null) {
+            return ApiResponse.error("Customer not found");
         }
+        List<DesignJobDto> out = new ArrayList<>();
+        for (DesignPhase job : latestJobs(customer)) {
+            out.add(withoutConversation(detail(job)));
+        }
+        return ApiResponse.success(out);
+    }
+
+    /**
+     * "To assign": one row per design that waits for a designer — a customer in Design Stage with no
+     * design of that type yet, a cancelled one, or one with nobody on it.
+     */
+    @Override
+    @Transactional(readOnly = true)
+    public ApiResponse<List<Map<String, Object>>> unassignedCustomers() {
+        List<Customer> inDesign = customerRepository.findByStatusIn(List.of(CustomerStatus.DESIGN_STAGE));
+        Map<Long, List<DesignPhase>> jobsByCustomer = new HashMap<>();
+        if (!inDesign.isEmpty()) {
+            for (DesignPhase job : jobRepository.findByCustomerIds(inDesign.stream().map(Customer::getId).toList())) {
+                jobsByCustomer.computeIfAbsent(job.getCustomer().getId(), k -> new ArrayList<>()).add(job);
+            }
+        }
+        List<Map<String, Object>> rows = new ArrayList<>();
+        inDesign.stream().sorted(Comparator.comparing(Customer::getId).reversed()).forEach(c -> {
+            List<String> types = typesOf(c);
+            for (String type : types) {
+                DesignPhase job = latestOf(jobsByCustomer.getOrDefault(c.getId(), List.of()), c, type);
+                if (!waitsForDesigner(job)) {
+                    continue;
+                }
+                Map<String, Object> row = new LinkedHashMap<>();
+                row.put("customerId", c.getId());
+                row.put("customerName", c.getName());
+                row.put("customerProjectTypes", ProjectTypes.list(c.getProjectTypes()));
+                row.put("customerPlace", c.getPlace());
+                row.put("projectType", type);
+                row.put("designCount", types.size());
+                rows.add(row);
+            }
+        });
         return ApiResponse.success(rows);
     }
 
@@ -235,14 +270,18 @@ public class DesignJobServiceImpl implements DesignJobService {
             return ApiResponse.success(new ArrayList<>());
         }
         List<Long> customerIds = customers.stream().map(Customer::getId).toList();
-        // Newest design per customer (the query is newest-first).
-        Map<Long, DesignPhase> jobByCustomer = new LinkedHashMap<>();
+        Map<Long, List<DesignPhase>> jobsByCustomer = new HashMap<>();
         for (DesignPhase job : jobRepository.findByCustomerIds(customerIds)) {
-            jobByCustomer.putIfAbsent(job.getCustomer().getId(), job);
+            jobsByCustomer.computeIfAbsent(job.getCustomer().getId(), k -> new ArrayList<>()).add(job);
         }
-        Map<Long, DesignJobDto> dtoByCustomer = new HashMap<>();
-        for (DesignJobDto dto : toDtos(new ArrayList<>(jobByCustomer.values()))) {
-            dtoByCustomer.put(dto.getCustomerId(), withoutConversation(dto));
+        // The newest design of each project type the customer has, Kitchen first.
+        List<DesignPhase> shown = new ArrayList<>();
+        for (Customer c : customers) {
+            shown.addAll(latestOfEach(jobsByCustomer.getOrDefault(c.getId(), List.of()), c));
+        }
+        Map<Long, List<DesignJobDto>> dtosByCustomer = new HashMap<>();
+        for (DesignJobDto dto : toDtos(shown)) {
+            dtosByCustomer.computeIfAbsent(dto.getCustomerId(), k -> new ArrayList<>()).add(withoutConversation(dto));
         }
         List<DesignLibraryRowDto> rows = new ArrayList<>(customers.size());
         customers.stream()
@@ -254,7 +293,11 @@ public class DesignJobServiceImpl implements DesignJobService {
                     row.setCustomerProjectTypes(ProjectTypes.list(c.getProjectTypes()));
                     row.setCustomerPlace(c.getPlace());
                     row.setCustomerStatus(c.getStatus() != null ? c.getStatus().name() : null);
-                    row.setDesign(dtoByCustomer.get(c.getId()));
+                    List<DesignJobDto> designs = dtosByCustomer.getOrDefault(c.getId(), List.of()).stream()
+                            .sorted(Comparator.comparing(d -> DesignTypes.KITCHEN.equals(d.getProjectType()) ? 0 : 1))
+                            .toList();
+                    row.setDesigns(designs);
+                    row.setDesign(designs.isEmpty() ? null : designs.get(0));
                     rows.add(row);
                 });
         return ApiResponse.success(rows);
@@ -265,40 +308,96 @@ public class DesignJobServiceImpl implements DesignJobService {
     @Override
     public String ensureAssignedForDesignStage(Customer customer, Long designerId, LocalDate dueDate, String priority,
                                                String brief, Long byUserId, boolean canAssign) {
-        DesignPhase existing = latestJob(customer.getId());
+        // One choice for every design the customer has (a screen that does not know about types).
+        Map<String, DesignChoice> choices = new HashMap<>();
+        for (String type : typesOf(customer)) {
+            choices.put(type, new DesignChoice(designerId, dueDate, priority));
+        }
+        return ensureAssignedForDesignStage(customer, choices, brief, byUserId, canAssign);
+    }
+
+    @Override
+    public String ensureAssignedForDesignStage(Customer customer, Map<String, DesignChoice> choices, String brief,
+                                               Long byUserId, boolean canAssign) {
+        return assignTypes(customer, typesOf(customer), choices, brief, byUserId, canAssign);
+    }
+
+    /** What one design gets: its designer, and the priority as stored. */
+    private record Plan(String type, DesignPhase existing, User designer, LocalDate dueDate, String priority) {
+    }
+
+    /**
+     * Assigns the given designs of the customer. Every one is checked before the first is written, so
+     * a missing or wrong designer for one leaves all of them (and the customer's stage) as they were.
+     */
+    private String assignTypes(Customer customer, List<String> types, Map<String, DesignChoice> choices, String brief,
+                               Long byUserId, boolean canAssign) {
+        int count = typesOf(customer).size();
         if (!canAssign) {
-            // Not theirs to choose: whatever was sent is ignored, and the customer waits under
-            // "To assign". An approved design is not reopened this way — that customer would sit
-            // in Design with nobody told, so the redesign has to come from the admin.
-            if (existing != null && (APPROVED_STATES.contains(status(existing)) || newerWaitsOverApproved(existing))) {
-                return "This customer already has an approved design. Ask the admin to request a redesign";
+            // Not theirs to choose: whatever was sent is ignored, and the designs wait under "To assign".
+            // When every design is approved there is nothing to make — that customer would sit in
+            // Design with nobody told, so the redesign has to come from the admin.
+            boolean allApproved = types.stream().allMatch(t -> {
+                DesignPhase e = latestJob(customer, t);
+                return e != null && (APPROVED_STATES.contains(status(e)) || newerWaitsOverApproved(e));
+            });
+            return allApproved
+                    ? (count > 1 ? "This customer's designs are approved. Ask the admin to request a redesign"
+                    : "This customer already has an approved design. Ask the admin to request a redesign")
+                    : null;
+        }
+        List<Plan> plans = new ArrayList<>();
+        boolean anyWork = false;
+        for (String type : types) {
+            DesignPhase existing = latestJob(customer, type);
+            DesignChoice choice = choices == null ? null : choices.get(type);
+            Long designerId = choice == null ? null : choice.designerId();
+            if (designerId == null) {
+                if (existing != null && existing.getStaffAssigned() != null && OPEN.contains(status(existing))) {
+                    anyWork = true; // still with a designer (e.g. moved out of Design and back)
+                    continue;
+                }
+                if (existing != null && (APPROVED_STATES.contains(status(existing)) || newerWaitsOverApproved(existing))
+                        && count > 1) {
+                    continue; // approved, and nothing chosen for it: it stays as it is
+                }
+                return count > 1 ? "Choose a designer for the " + DesignTypes.word(type) + " design"
+                        : "Choose a designer for this design";
             }
-            return null;
-        }
-        if (designerId == null) {
-            // Still with a designer (e.g. moved out of Design and back): nothing to choose.
-            if (existing != null && existing.getStaffAssigned() != null && OPEN.contains(status(existing))) {
-                return null;
+            User designer = userRepository.findById(designerId).orElse(null);
+            String designerError = validateDesigner(designer);
+            if (designerError != null) {
+                return count > 1 ? DesignTypes.theDesign(type, count) + ": " + designerError : designerError;
             }
-            return "Choose a designer for this design";
+            String raw = choice.priority();
+            String normalizedPriority = normalizePriority(raw);
+            if (raw != null && !raw.isBlank() && normalizedPriority == null) {
+                return "Priority must be Low, Medium, High or Urgent";
+            }
+            plans.add(new Plan(type, existing, designer, choice.dueDate(), normalizedPriority));
+            anyWork = true;
         }
-        User designer = userRepository.findById(designerId).orElse(null);
-        String designerError = validateDesigner(designer);
-        if (designerError != null) {
-            return designerError;
-        }
-        String normalizedPriority = normalizePriority(priority);
-        if (priority != null && !priority.isBlank() && normalizedPriority == null) {
-            return "Priority must be Low, Medium, High or Urgent";
+        if (!anyWork) {
+            return "Choose a designer for the design that has to be made";
         }
         // Valid — now write.
+        for (Plan p : plans) {
+            assignOne(customer, p, brief, byUserId);
+        }
+        return null;
+    }
+
+    /** Writes one checked choice: a new design, the next version of an approved one, or a new designer. */
+    private void assignOne(Customer customer, Plan p, String brief, Long byUserId) {
+        DesignPhase existing = p.existing();
+        User designer = p.designer();
         if (existing != null && APPROVED_STATES.contains(status(existing))) {
             // Back into Design after an approved design: that is the next version of it.
-            startNextVersion(existing, designer, brief, dueDate, normalizedPriority, byUserId);
-            return null;
+            startNextVersion(existing, designer, brief, p.dueDate(), p.priority(), byUserId);
+            return;
         }
         boolean isNew = existing == null;
-        DesignPhase job = isNew ? newJob(customer) : existing;
+        DesignPhase job = isNew ? newJob(customer, p.type()) : existing;
         boolean cancelled = !isNew && status(job) == DesignStatus.CANCELLED;
         boolean newDesigner = job.getStaffAssigned() == null || !job.getStaffAssigned().getId().equals(designer.getId());
         if (isNew || cancelled || newDesigner) {
@@ -310,11 +409,11 @@ public class DesignJobServiceImpl implements DesignJobService {
             job.setCompletedAt(null);
             job.setCompletionSeenAt(null);
         }
-        if (dueDate != null) {
-            job.setDueDate(dueDate);
+        if (p.dueDate() != null) {
+            job.setDueDate(p.dueDate());
         }
-        if (normalizedPriority != null) {
-            job.setPriority(normalizedPriority);
+        if (p.priority() != null) {
+            job.setPriority(p.priority());
         }
         if (brief != null && !brief.isBlank() && (job.getDesignRequirements() == null || job.getDesignRequirements().isBlank())) {
             job.setDesignRequirements(brief.trim());
@@ -330,53 +429,132 @@ public class DesignJobServiceImpl implements DesignJobService {
         row.setDesignerUserId(designer.getId());
         row.setDesignerName(designer.getName());
         versionRepository.save(row);
-        return null;
     }
 
+    /**
+     * Null when every design the customer should have is approved (the owner's rule, 2026-12-24: a
+     * customer with Kitchen and Wardrobe moves on only when both are), otherwise what is missing.
+     */
     @Override
     @Transactional(readOnly = true)
     public String requireDesignForQuotationStage(Customer customer) {
-        DesignPhase job = latestJob(customer.getId());
+        List<String> types = typesOf(customer);
+        for (String type : types) {
+            String missing = missingApproval(customer, type, types.size());
+            if (missing != null) {
+                return missing;
+            }
+        }
+        return null;
+    }
+
+    /** Null when this design is approved; otherwise what the person is told. */
+    private String missingApproval(Customer customer, String type, int count) {
+        DesignPhase job = latestJob(customer, type);
         if (job != null && (APPROVED_STATES.contains(status(job)) || newerWaitsOverApproved(job))) {
             return null;
         }
         if (job != null && OPEN.contains(status(job)) && job.getStaffAssigned() != null) {
-            return "The design is still with " + job.getStaffAssigned().getName()
-                    + ". The customer moves to Quotation Stage when the admin approves it.";
+            return DesignTypes.theDesign(type, count) + " is still with " + job.getStaffAssigned().getName()
+                    + ". The customer moves to Quotation Stage when the admin approves "
+                    + (count > 1 ? "both designs." : "it.");
         }
-        return "Upload the design to move this customer to Quotation Stage";
+        return count > 1
+                ? "Upload the " + DesignTypes.word(type) + " design to move this customer to Quotation Stage"
+                : "Upload the design to move this customer to Quotation Stage";
     }
 
     @Override
     @Transactional(readOnly = true)
     public String openDesignWith(Long customerId) {
-        DesignPhase job = latestJob(customerId);
-        return job != null && OPEN.contains(status(job)) && job.getStaffAssigned() != null ? job.getStaffAssigned().getName() : null;
+        Customer customer = customerRepository.findById(customerId).orElse(null);
+        if (customer == null) {
+            return null;
+        }
+        Set<String> names = new LinkedHashSet<>();
+        for (DesignPhase job : latestJobs(customer)) {
+            if (OPEN.contains(status(job)) && job.getStaffAssigned() != null) {
+                names.add(job.getStaffAssigned().getName());
+            }
+        }
+        return names.isEmpty() ? null : String.join(" and ", names);
     }
 
     @Override
     @Transactional(readOnly = true)
     public boolean waitingForDesigner(Long customerId) {
-        DesignPhase job = latestJob(customerId);
-        return job == null || status(job) == DesignStatus.CANCELLED || (OPEN.contains(status(job)) && job.getStaffAssigned() == null);
+        Customer customer = customerRepository.findById(customerId).orElse(null);
+        if (customer == null) {
+            return false;
+        }
+        for (String type : typesOf(customer)) {
+            if (waitsForDesigner(latestJob(customer, type))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** This design waits for a designer: none yet, cancelled, or open with nobody on it. */
+    private static boolean waitsForDesigner(DesignPhase job) {
+        return job == null || status(job) == DesignStatus.CANCELLED
+                || (OPEN.contains(status(job)) && job.getStaffAssigned() == null);
     }
 
     @Override
     public boolean cancelOpenDesign(Long customerId) {
-        DesignPhase job = latestJob(customerId);
-        if (job == null || !OPEN.contains(status(job))) {
+        Customer customer = customerRepository.findById(customerId).orElse(null);
+        if (customer == null) {
             return false;
         }
-        job.setDesignStatus(DesignStatus.CANCELLED);
-        // The designer is told: it leaves their list.
-        job.setDesignerSeenAt(null);
-        jobRepository.save(job);
-        return true;
+        boolean any = false;
+        for (DesignPhase job : latestJobs(customer)) {
+            if (OPEN.contains(status(job))) {
+                job.setDesignStatus(DesignStatus.CANCELLED);
+                // The designer is told: it leaves their list.
+                job.setDesignerSeenAt(null);
+                jobRepository.save(job);
+                any = true;
+            }
+        }
+        return any;
     }
 
     @Override
     public void reopenForRequest(Customer customer, String brief, Long byUserId) {
-        DesignPhase job = latestJob(customer.getId());
+        reopenForRequest(customer, brief, byUserId, null);
+    }
+
+    @Override
+    public String checkReopenTypes(Customer customer, Collection<String> types) {
+        List<String> mine = typesOf(customer);
+        if (types == null || types.isEmpty()) {
+            return mine.size() > 1 ? "Choose which design to redo: kitchen, wardrobe or both" : null;
+        }
+        for (String raw : types) {
+            String t = DesignTypes.parse(raw);
+            if (t == null || !mine.contains(t)) {
+                return "This customer has no " + (t == null ? raw : DesignTypes.word(t)) + " design to redo";
+            }
+        }
+        return null;
+    }
+
+    @Override
+    public void reopenForRequest(Customer customer, String brief, Long byUserId, Collection<String> types) {
+        List<String> chosen = new ArrayList<>();
+        for (String type : typesOf(customer)) {
+            if (types == null || types.isEmpty() || types.stream().anyMatch(t -> type.equals(DesignTypes.parse(t)))) {
+                chosen.add(type);
+            }
+        }
+        for (String type : chosen) {
+            reopenOne(customer, type, brief, byUserId);
+        }
+    }
+
+    private void reopenOne(Customer customer, String type, String brief, Long byUserId) {
+        DesignPhase job = latestJob(customer, type);
         if (job != null && newerWaitsOverApproved(job)) {
             // A newer design from staff waits for review: it stays as it is, with nobody on it, so the
             // admin decides it (or picks a designer) under To assign.
@@ -414,12 +592,84 @@ public class DesignJobServiceImpl implements DesignJobService {
         if (customer == null) {
             return ApiResponse.error("Customer not found");
         }
-        String error = ensureAssignedForDesignStage(customer, request.getDesignerId(), request.getDueDate(),
-                request.getPriority(), request.getBrief(), adminId, true);
+        List<String> types = typesOf(customer);
+        String type = DesignTypes.resolve(request.getProjectType(), types);
+        if (type == null) {
+            return ApiResponse.error(request.getProjectType() == null ? DesignTypes.CHOOSE
+                    : "This customer has no " + DesignTypes.word(DesignTypes.parse(request.getProjectType())) + " design");
+        }
+        String error = assignTypes(customer, List.of(type),
+                Map.of(type, new DesignChoice(request.getDesignerId(), request.getDueDate(), request.getPriority())),
+                request.getBrief(), adminId, true);
         if (error != null) {
             return ApiResponse.error(error);
         }
-        return ApiResponse.success("Designer assigned", withoutConversation(detail(latestJob(customer.getId()))));
+        return ApiResponse.success("Designer assigned", withoutConversation(detail(latestJob(customer, type))));
+    }
+
+    @Override
+    public void projectTypesChanged(Customer customer, String previousProjectTypes) {
+        if (customer == null) {
+            return;
+        }
+        List<String> before = DesignTypes.typesOf(previousProjectTypes);
+        List<String> now = typesOf(customer);
+        if (before.equals(now)) {
+            return;
+        }
+        List<DesignPhase> all = jobRepository.findByCustomerNewestFirst(customer.getId());
+        for (String removed : before) {
+            if (now.contains(removed)) {
+                continue;
+            }
+            List<DesignPhase> ofRemoved = all.stream()
+                    .filter(j -> removed.equals(DesignTypes.typeOf(j.getProjectType(), before))).toList();
+            if (ofRemoved.isEmpty()) {
+                continue;
+            }
+            boolean noDesignOfTheOther = now.size() == 1 && all.stream()
+                    .noneMatch(j -> now.get(0).equals(DesignTypes.typeOf(j.getProjectType(), before)));
+            for (DesignPhase j : ofRemoved) {
+                if (noDesignOfTheOther) {
+                    // Their designs were for the customer as a whole: they become the remaining type.
+                    j.setProjectType(now.get(0));
+                } else {
+                    j.setProjectType(removed); // keep what it was, even for a design that had none
+                    if (OPEN.contains(status(j))) {
+                        j.setDesignStatus(DesignStatus.CANCELLED);
+                        j.setDesignerSeenAt(null); // the designer is told: it leaves their list
+                    }
+                }
+                jobRepository.save(j);
+            }
+        }
+    }
+
+    @Override
+    public ApiResponse<DesignJobDto> setProjectType(Long jobId, String projectType) {
+        DesignPhase job = jobRepository.findById(jobId).orElse(null);
+        if (job == null) {
+            return ApiResponse.error("Design job not found");
+        }
+        String type = DesignTypes.parse(projectType);
+        if (type == null) {
+            return ApiResponse.error("The design is for the kitchen or the wardrobe");
+        }
+        Customer customer = job.getCustomer();
+        if (!typesOf(customer).contains(type)) {
+            return ApiResponse.error("This customer is not marked " + DesignTypes.word(type)
+                    + ". Add it to the customer's project type first");
+        }
+        if (type.equals(typeOf(job))) {
+            return ApiResponse.success("No change", detail(job));
+        }
+        DesignPhase other = latestJob(customer, type);
+        if (other != null && status(other) != DesignStatus.CANCELLED) {
+            return ApiResponse.error("This customer already has a " + DesignTypes.word(type) + " design");
+        }
+        job.setProjectType(type);
+        jobRepository.save(job);
+        return ApiResponse.success("This is now the " + DesignTypes.word(type) + " design", detail(job));
     }
 
     @Override
@@ -552,7 +802,8 @@ public class DesignJobServiceImpl implements DesignJobService {
         if (customer != null && !REDESIGN_KEEPS_STAGE.contains(customer.getStatus())) {
             boolean wasConfirmed = customer.getStatus() == CustomerStatus.CONFIRMED;
             moved = moveCustomer(customer, CustomerStatus.DESIGN_STAGE, adminName,
-                    "Redesign requested (V" + version(job) + "): " + note);
+                    (typesOf(customer).size() > 1 ? "Redesign of the " + DesignTypes.word(typeOf(job)) + " design requested (V"
+                            : "Redesign requested (V") + version(job) + "): " + note);
             if (moved && wasConfirmed) {
                 // Their approval was for the design being redone (the owner's rule, 2026-10-29).
                 reopened = quotationApprovals.takeBack(customer.getId());
@@ -675,10 +926,18 @@ public class DesignJobServiceImpl implements DesignJobService {
         if (!approve) {
             return ApiResponse.success("Changes requested", detail(job));
         }
-        boolean moved = moveToQuotationIfInDesign(job.getCustomer(), adminName,
-                "Design V" + version(job) + " approved" + (hasNote ? ": " + request.getNote().trim() : ""));
-        return ApiResponse.success(moved ? "Design approved — customer moved to Quotation Stage" : "Design approved",
-                detail(job));
+        // A customer with Kitchen and Wardrobe moves on only when both are approved (the owner's rule, 2026-12-24).
+        Customer customer = job.getCustomer();
+        int count = typesOf(customer).size();
+        String stillMissing = customer == null ? null : requireDesignForQuotationStage(customer);
+        boolean moved = stillMissing == null && moveToQuotationIfInDesign(customer, adminName,
+                DesignTypes.theDesign(typeOf(job), count) + " V" + version(job) + " approved"
+                        + (hasNote ? ": " + request.getNote().trim() : ""));
+        String message = moved ? "Design approved — customer moved to Quotation Stage"
+                : stillMissing != null && customer.getStatus() == CustomerStatus.DESIGN_STAGE && count > 1
+                ? "Design approved — the customer moves to Quotation Stage when both designs are approved"
+                : "Design approved";
+        return ApiResponse.success(message, detail(job));
     }
 
     @Override
@@ -798,11 +1057,21 @@ public class DesignJobServiceImpl implements DesignJobService {
     @Override
     public ApiResponse<DesignJobDto> uploadCustomerPlanDocuments(Long customerId, MultipartFile[] files, Long callerId,
                                                                  String callerName, boolean admin) {
+        return uploadCustomerPlanDocuments(customerId, null, files, callerId, callerName, admin);
+    }
+
+    @Override
+    public ApiResponse<DesignJobDto> uploadCustomerPlanDocuments(Long customerId, String projectType, MultipartFile[] files,
+                                                                 Long callerId, String callerName, boolean admin) {
         Customer customer = customerRepository.findById(customerId).orElse(null);
         if (customer == null) {
             return ApiResponse.error("Customer not found");
         }
-        DesignPhase job = latestJob(customerId);
+        String type = DesignTypes.resolve(projectType, typesOf(customer));
+        if (type == null) {
+            return ApiResponse.error(DesignTypes.CHOOSE);
+        }
+        DesignPhase job = latestJob(customer, type);
         if (job == null) {
             if (customer.getStatus() != CustomerStatus.DESIGN_STAGE) {
                 return ApiResponse.error("Move the customer to Design Stage first");
@@ -813,7 +1082,7 @@ public class DesignJobServiceImpl implements DesignJobService {
             // Nobody has been given this design yet. It is kept as version 1 without a designer: the
             // customer stays under "To assign", and whoever is chosen finds the documents there.
             // A document that is refused below takes this back with it (one transaction).
-            job = newJob(customer);
+            job = newJob(customer, type);
             jobRepository.save(job);
             newVersionRow(job, DesignPhaseVersion.ORIGIN_DESIGNER, null, callerId, callerName);
         }
@@ -886,9 +1155,21 @@ public class DesignJobServiceImpl implements DesignJobService {
     public ApiResponse<DesignJobDto> uploadCustomerDesign(Long customerId, MultipartFile[] files, String note,
                                                           boolean moveToQuotation, Long callerId, String callerName,
                                                           boolean admin, boolean coordinator) {
+        return uploadCustomerDesign(customerId, null, files, note, moveToQuotation, callerId, callerName, admin, coordinator);
+    }
+
+    @Override
+    public ApiResponse<DesignJobDto> uploadCustomerDesign(Long customerId, String projectType, MultipartFile[] files,
+                                                          String note, boolean moveToQuotation, Long callerId,
+                                                          String callerName, boolean admin, boolean coordinator) {
         Customer customer = customerRepository.findById(customerId).orElse(null);
         if (customer == null) {
             return ApiResponse.error("Customer not found");
+        }
+        List<String> types = typesOf(customer);
+        String type = DesignTypes.resolve(projectType, types);
+        if (type == null) {
+            return ApiResponse.error(DesignTypes.CHOOSE);
         }
         List<MultipartFile> picked = files == null ? List.of()
                 : Arrays.stream(files).filter(f -> f != null && !f.isEmpty()).toList();
@@ -913,7 +1194,16 @@ public class DesignJobServiceImpl implements DesignJobService {
         if (moveToQuotation && !hasNote) {
             return ApiResponse.error("Write a note for the status change");
         }
-        DesignPhase existing = latestJob(customerId);
+        if (moveToQuotation) {
+            // A customer with both designs moves on only when the other one is approved too.
+            for (String other : types) {
+                String missing = other.equals(type) ? null : missingApproval(customer, other, types.size());
+                if (missing != null) {
+                    return ApiResponse.error(missing);
+                }
+            }
+        }
+        DesignPhase existing = latestJob(customer, type);
         boolean open = existing != null && OPEN.contains(status(existing));
         // A design nobody has been given yet (it holds plan documents at most) is nobody's work.
         boolean withSomeone = open && existing.getStaffAssigned() != null;
@@ -948,7 +1238,7 @@ public class DesignJobServiceImpl implements DesignJobService {
         DesignPhaseVersion row;
         if (existing == null) {
             // The customer's design was made outside the system: it is version 1, approved as it is.
-            job = newJob(customer);
+            job = newJob(customer, type);
             jobRepository.save(job);
             row = newVersionRow(job, DesignPhaseVersion.ORIGIN_UPLOADED, hasNote ? note.trim() : null, callerId, callerName);
         } else if (APPROVED_STATES.contains(status(existing))) {
@@ -1019,8 +1309,12 @@ public class DesignJobServiceImpl implements DesignJobService {
                             .takenBack(quotationApprovals.takeBack(customerId));
                 }
             }
-        } else if (moveToQuotationIfInDesign(customer, callerName, "Design V" + version(job) + " uploaded")) {
+        } else if (requireDesignForQuotationStage(customer) == null
+                && moveToQuotationIfInDesign(customer, callerName, DesignTypes.theDesign(type, types.size())
+                        + " V" + version(job) + " uploaded")) {
             message = "Design saved — customer moved to Quotation Stage";
+        } else if (customer.getStatus() == CustomerStatus.DESIGN_STAGE && types.size() > 1) {
+            message = "Design saved — the customer moves to Quotation Stage when both designs are approved";
         }
         // The conversation stays with the admin and the designer, here as everywhere else.
         DesignJobDto dto = detail(job);
@@ -1162,14 +1456,64 @@ public class DesignJobServiceImpl implements DesignJobService {
         return userId == null ? null : userRepository.findById(userId).map(User::getName).orElse(null);
     }
 
-    private DesignPhase latestJob(Long customerId) {
-        List<DesignPhase> jobs = jobRepository.findByCustomerNewestFirst(customerId);
-        return jobs.isEmpty() ? null : jobs.get(0);
+    /** The designs the customer should have, Kitchen first (one per project type). */
+    private static List<String> typesOf(Customer customer) {
+        return DesignTypes.typesOf(customer == null ? null : customer.getProjectTypes());
     }
 
-    private DesignPhase newJob(Customer customer) {
+    /** Which of the customer's designs this is. */
+    private static String typeOf(DesignPhase job) {
+        return DesignTypes.typeOf(job.getProjectType(), typesOf(job.getCustomer()));
+    }
+
+    /** The customer's newest design of this type, or null. */
+    private DesignPhase latestJob(Customer customer, String type) {
+        return latestOf(jobRepository.findByCustomerNewestFirst(customer.getId()), customer, type);
+    }
+
+    /**
+     * The newest of these jobs (one customer's) that is of this type. A cancelled one counts only when
+     * there is nothing else: a design moved onto this type is not hidden behind an older cancelled one.
+     */
+    private static DesignPhase latestOf(List<DesignPhase> jobs, Customer customer, String type) {
+        List<String> types = typesOf(customer);
+        DesignPhase best = null;
+        DesignPhase bestCancelled = null;
+        for (DesignPhase j : jobs) {
+            if (!type.equals(DesignTypes.typeOf(j.getProjectType(), types))) {
+                continue;
+            }
+            if (status(j) == DesignStatus.CANCELLED) {
+                if (bestCancelled == null || j.getId() > bestCancelled.getId()) {
+                    bestCancelled = j;
+                }
+            } else if (best == null || j.getId() > best.getId()) {
+                best = j;
+            }
+        }
+        return best != null ? best : bestCancelled;
+    }
+
+    /** The customer's newest design of each of their types, Kitchen first; a type with none is left out. */
+    private List<DesignPhase> latestJobs(Customer customer) {
+        return latestOfEach(jobRepository.findByCustomerNewestFirst(customer.getId()), customer);
+    }
+
+    private static List<DesignPhase> latestOfEach(List<DesignPhase> jobs, Customer customer) {
+        List<DesignPhase> out = new ArrayList<>();
+        for (String type : typesOf(customer)) {
+            DesignPhase j = latestOf(jobs, customer, type);
+            if (j != null) {
+                out.add(j);
+            }
+        }
+        return out;
+    }
+
+    private DesignPhase newJob(Customer customer, String type) {
         DesignPhase job = new DesignPhase();
         job.setCustomer(customer);
+        job.setProjectType(type);
         job.setDesignStatus(DesignStatus.PLANNING);
         job.setRevisionCount(0);
         job.setCurrentVersion(1);
@@ -1490,6 +1834,7 @@ public class DesignJobServiceImpl implements DesignJobService {
         int version = version(d);
         DesignJobDto dto = new DesignJobDto();
         dto.setId(d.getId());
+        dto.setProjectType(typeOf(d));
         if (d.getCustomer() != null) {
             dto.setCustomerId(d.getCustomer().getId());
             dto.setCustomerName(d.getCustomer().getName());

@@ -68,9 +68,14 @@ export interface DesignVersion {
   files: DesignFile[];
 }
 
+/** Which of the customer's designs: a customer with Kitchen and Wardrobe has one of each. */
+export type DesignProjectType = 'KITCHEN' | 'WARDROBE';
+
 export interface DesignJob {
   id: number;
   customerId: number;
+  /** KITCHEN or WARDROBE (older servers leave it out: then it is the customer's only design). */
+  projectType?: DesignProjectType | null;
   customerName: string;
   /** The customer's project types (KITCHEN, WARDROBE), shown as tags next to the name. */
   customerProjectTypes?: string[] | null;
@@ -127,7 +132,10 @@ export interface DesignLibraryRow {
   customerProjectTypes?: string[] | null;
   customerPlace?: string | null;
   customerStatus: string;
+  /** The first of `designs` (Kitchen first), or null when none was uploaded. */
   design: DesignJob | null;
+  /** One per project type the customer has a design for, Kitchen first. */
+  designs?: DesignJob[] | null;
 }
 
 export interface DesignerSummary {
@@ -156,12 +164,17 @@ export interface DesignMe {
   canCoordinate?: boolean;
 }
 
+/** One design that waits for a designer: a customer with Kitchen and Wardrobe can have two rows. */
 export interface UnassignedDesignCustomer {
   customerId: number;
   customerName: string;
   /** The customer's project types (KITCHEN, WARDROBE), shown as tags next to the name. */
   customerProjectTypes?: string[] | null;
   customerPlace?: string | null;
+  /** Which design waits: KITCHEN or WARDROBE. */
+  projectType?: DesignProjectType | null;
+  /** How many designs the customer has (2 = kitchen and wardrobe). */
+  designCount?: number | null;
 }
 
 export interface DesignFeed {

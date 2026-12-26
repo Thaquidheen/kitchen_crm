@@ -5,6 +5,7 @@
  * the way every design screen opens them. Clicking the card opens the design, as on any card.
  */
 import { ProjectTypeTags } from '@/features/customers/components/ProjectTypeTags';
+import { designTypeOf } from '../designTypes';
 import React, { useState } from 'react';
 import { ChevronDown, Paperclip } from 'lucide-react';
 import { fmtReminderDateTime } from '@/utils/reminderFormat';
@@ -26,7 +27,7 @@ export const CompletedDesignCard: React.FC<{ job: DesignJob; onOpen: (id: number
       <button type="button" onClick={() => onOpen(job.id)} className="w-full min-w-0 text-left px-2.5 pt-2 pb-1">
         <span className="flex items-center gap-2">
           <span className="min-w-0 text-[13px] font-semibold text-text-900 truncate">{job.customerName}</span>
-          <ProjectTypeTags types={job.customerProjectTypes} />
+          <ProjectTypeTags types={[designTypeOf(job)]} />
           <span
             className="shrink-0 inline-flex items-center px-1.5 py-[1px] rounded-full border border-background-600 text-[10.5px] font-semibold text-text-800 tabular-nums"
             title="Approved version"

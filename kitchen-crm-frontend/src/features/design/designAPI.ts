@@ -7,6 +7,7 @@ import type {
   DesignLibraryRow,
   DesignMe,
   DesignPriority,
+  DesignProjectType,
   DesignStatus,
   DesignerStatus,
   DesignerSummary,
@@ -63,6 +64,18 @@ export const designAPI = baseApi.injectEndpoints({
       transformResponse: (r: ApiResponse<DesignJob>) => (r.success ? r.data ?? null : null),
       providesTags: ['Designs'],
     }),
+    /** All of a customer's designs, one per project type, Kitchen first. */
+    getCustomerDesignJobs: builder.query<DesignJob[], number>({
+      query: (customerId) => `/design-jobs/customer/${customerId}/designs`,
+      transformResponse: (r: ApiResponse<DesignJob[]>) => (r.success ? r.data ?? [] : []),
+      providesTags: ['Designs'],
+    }),
+    /** The admin corrects which project type a design is for. */
+    setDesignProjectType: builder.mutation<DesignJob, { id: number; projectType: DesignProjectType }>({
+      query: ({ id, projectType }) => ({ url: `/design-jobs/${id}/project-type`, method: 'PUT', body: { projectType } }),
+      transformResponse: unwrap<DesignJob>('Could not change the design'),
+      invalidatesTags: ['Designs', 'Customers'],
+    }),
     getUnassignedDesigns: builder.query<UnassignedDesignCustomer[], void>({
       query: () => '/design-jobs/unassigned',
       transformResponse: (r: ApiResponse<UnassignedDesignCustomer[]>) => r.data ?? [],
@@ -70,7 +83,14 @@ export const designAPI = baseApi.injectEndpoints({
     }),
     assignDesign: builder.mutation<
       DesignJob,
-      { customerId: number; designerId: number; dueDate?: string; priority?: DesignPriority; brief?: string }
+      {
+        customerId: number;
+        projectType?: DesignProjectType | null;
+        designerId: number;
+        dueDate?: string;
+        priority?: DesignPriority;
+        brief?: string;
+      }
     >({
       query: (body) => ({ url: '/design-jobs/assign', method: 'POST', body }),
       transformResponse: unwrap<DesignJob>('Failed to assign designer'),
@@ -131,14 +151,15 @@ export const designAPI = baseApi.injectEndpoints({
     }),
     uploadCustomerDesign: builder.mutation<
       DesignJob,
-      { customerId: number; files: File[]; note?: string; moveToQuotation?: boolean }
+      { customerId: number; projectType?: DesignProjectType | null; files: File[]; note?: string; moveToQuotation?: boolean }
     >({
-      query: ({ customerId, files, note, moveToQuotation }) => {
+      query: ({ customerId, projectType, files, note, moveToQuotation }) => {
         const form = new FormData();
         // One "file" part per file: a design can be a PDF, images and a CAD drawing together.
         files.forEach((f) => form.append('file', f));
         if (note) {form.append('note', note);}
         if (moveToQuotation) {form.append('moveToQuotation', 'true');}
+        if (projectType) {form.append('projectType', projectType);}
         return {
           url: `/design-jobs/customer/${customerId}/design`,
           method: 'POST',
@@ -164,10 +185,14 @@ export const designAPI = baseApi.injectEndpoints({
       invalidatesTags: ['Designs'],
     }),
     /** Plan documents by customer: also before anybody has been given the design. */
-    uploadCustomerPlanDocuments: builder.mutation<DesignJob, { customerId: number; files: File[] }>({
-      query: ({ customerId, files }) => {
+    uploadCustomerPlanDocuments: builder.mutation<
+      DesignJob,
+      { customerId: number; projectType?: DesignProjectType | null; files: File[] }
+    >({
+      query: ({ customerId, projectType, files }) => {
         const form = new FormData();
         files.forEach((f) => form.append('files', f));
+        if (projectType) {form.append('projectType', projectType);}
         return {
           url: `/design-jobs/customer/${customerId}/plan-documents`,
           method: 'POST',
@@ -230,6 +255,8 @@ export const {
   useGetDesignJobsQuery,
   useGetDesignJobQuery,
   useGetCustomerDesignJobQuery,
+  useGetCustomerDesignJobsQuery,
+  useSetDesignProjectTypeMutation,
   useGetDesignJobRequirementSheetQuery,
   useLazyGetCustomerDesignJobQuery,
   useGetDesignLibraryQuery,
