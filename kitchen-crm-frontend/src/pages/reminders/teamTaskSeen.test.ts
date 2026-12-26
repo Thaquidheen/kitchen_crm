@@ -1,28 +1,46 @@
 import { describe, expect, it } from 'vitest';
-import { inNewReplies, offersSeen, seenSteps } from './teamTaskSeen';
+import { groupOf, naturalGroup, offersSeen, seenSteps, type GroupKey } from './teamTaskSeen';
 
-const task = (over: Partial<{ id: number; completed: boolean; completionSeenAt: string | null; unreadForAssigner: number }> = {}) => ({
+const TODAY = '2026-12-26';
+const task = (
+  over: Partial<{ id: number; completed: boolean; completionSeenAt: string | null; unreadForAssigner: number; taskDate: string }> = {}
+) => ({
   id: 7,
   completed: false,
   completionSeenAt: null,
   unreadForAssigner: 0,
+  taskDate: TODAY,
   ...over,
 });
 const none = new Set<number>();
+const noPins = new Map<number, GroupKey>();
 
-describe('inNewReplies', () => {
-  it('lists a task with a reply not read yet', () => {
-    expect(inNewReplies(task({ unreadForAssigner: 1 }), none, none)).toBe(true);
+describe('naturalGroup', () => {
+  it('puts new staff replies first, whatever the state', () => {
+    expect(naturalGroup(task({ unreadForAssigner: 1, completed: true }), TODAY)).toBe('replies');
   });
-  it('keeps a task opened with new replies there while its thread is open', () => {
-    // Opening the thread marked it read: unread is 0 now, but it is still being read.
-    expect(inNewReplies(task(), new Set([7]), new Set([7]))).toBe(true);
+  it('sorts the rest by state and due date', () => {
+    expect(naturalGroup(task({ completed: true }), TODAY)).toBe('review');
+    expect(naturalGroup(task({ completed: true, completionSeenAt: '2026-12-26T10:00:00' }), TODAY)).toBe('done');
+    expect(naturalGroup(task({ taskDate: '2026-12-20' }), TODAY)).toBe('overdue');
+    expect(naturalGroup(task(), TODAY)).toBe('today');
+    expect(naturalGroup(task({ taskDate: '2026-12-30' }), TODAY)).toBe('upcoming');
   });
-  it('lets it go once the thread is closed', () => {
-    expect(inNewReplies(task(), new Set([7]), none)).toBe(false);
+});
+
+describe('groupOf', () => {
+  const open = new Set([7]);
+  it('keeps a task opened under New replies there after its thread marked it read', () => {
+    expect(groupOf(task(), TODAY, new Map([[7, 'replies']]), open)).toBe('replies');
   });
-  it('does not hold a task that had no new replies when opened', () => {
-    expect(inNewReplies(task(), none, new Set([7]))).toBe(false);
+  it('does not move an open thread to New replies when a reply arrives while it is read', () => {
+    expect(groupOf(task({ taskDate: '2026-12-20', unreadForAssigner: 1 }), TODAY, new Map([[7, 'overdue']]), open)).toBe('overdue');
+  });
+  it('lets the task go to its own group once the thread is closed', () => {
+    expect(groupOf(task(), TODAY, new Map([[7, 'replies']]), none)).toBe('today');
+  });
+  it('places unpinned tasks by themselves', () => {
+    expect(groupOf(task({ unreadForAssigner: 1 }), TODAY, noPins, none)).toBe('replies');
   });
 });
 

@@ -463,7 +463,8 @@ export function NotificationBell({ enabled }: { enabled: boolean }) {
           className="text-left w-full"
           onClick={() => {
             setOpen(false);
-            navigate(`${ROUTES.REMINDERS}?tab=${side === 'assigner' ? 'team' : 'todos'}&task=${t.id}`);
+            // n makes each click a new link, so the same task opens again after its thread was closed.
+            navigate(`${ROUTES.REMINDERS}?tab=${side === 'assigner' ? 'team' : 'todos'}&task=${t.id}&n=${Date.now()}`);
           }}
         >
           <p className="text-[13px] text-text-900 font-medium flex items-center gap-1.5">
