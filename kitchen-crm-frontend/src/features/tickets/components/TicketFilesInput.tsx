@@ -11,7 +11,17 @@ import type { TicketFilesState } from './useTicketFiles';
 const smallBtn =
   'inline-flex items-center gap-1.5 h-[34px] px-3 rounded-[10px] border border-background-600 bg-background-800 text-[12.5px] font-medium text-text-700 hover:bg-background-700 transition-colors disabled:opacity-50';
 
-export function TicketFilesInput({ files, disabled }: { files: TicketFilesState; disabled?: boolean }) {
+export function TicketFilesInput({
+  files,
+  disabled,
+  noun = 'screenshot',
+}: {
+  files: TicketFilesState;
+  disabled?: boolean;
+  /** What a picture is called on this screen: a screenshot (Tickets) or a photo (Service). */
+  noun?: string;
+}) {
+  const Noun = noun.charAt(0).toUpperCase() + noun.slice(1);
   const input = useRef<HTMLInputElement>(null);
   const { images, busy, voice } = files;
   return (
@@ -24,7 +34,7 @@ export function TicketFilesInput({ files, disabled }: { files: TicketFilesState;
           disabled={disabled || busy || images.length >= IMAGES_MAX}
         >
           <ImagePlus size={15} />
-          {busy ? 'Adding…' : 'Add screenshot'}
+          {busy ? 'Adding…' : `Add ${noun}`}
         </button>
         <input
           ref={input}
@@ -61,7 +71,7 @@ export function TicketFilesInput({ files, disabled }: { files: TicketFilesState;
             {voice.starting ? 'Starting…' : voice.voice ? 'Record again' : 'Voice message'}
           </button>
         )}
-        <span className="text-[11.5px] text-text-500 hidden sm:inline">You can also paste a screenshot (Ctrl+V).</span>
+        <span className="text-[11.5px] text-text-500 hidden sm:inline">You can also paste a {noun} (Ctrl+V).</span>
       </div>
       {voice.error && <div className="text-[12px]" style={{ color: 'var(--color-error)' }}>{voice.error}</div>}
 
@@ -69,12 +79,12 @@ export function TicketFilesInput({ files, disabled }: { files: TicketFilesState;
         <div className="flex flex-wrap gap-2">
           {images.map((p, i) => (
             <div key={p.url} className="relative w-[84px] h-[84px] rounded-[10px] overflow-hidden border border-background-600 bg-background-900">
-              <img src={p.url} alt={`Screenshot ${i + 1}`} className="w-full h-full object-cover" />
+              <img src={p.url} alt={`${Noun} ${i + 1}`} className="w-full h-full object-cover" />
               <button
                 type="button"
                 onClick={() => files.remove(i)}
                 disabled={disabled}
-                aria-label={`Remove screenshot ${i + 1}`}
+                aria-label={`Remove ${noun} ${i + 1}`}
                 className="absolute top-1 right-1 w-[22px] h-[22px] rounded-full flex items-center justify-center"
                 style={{ background: 'rgba(0,0,0,0.6)', color: '#fff' }}
               >

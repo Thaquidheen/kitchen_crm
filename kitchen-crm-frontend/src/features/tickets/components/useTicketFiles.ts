@@ -12,7 +12,8 @@ export interface PickedImage {
 }
 
 /** The files being prepared, with what the form needs to send and to clear them. */
-export function useTicketFiles() {
+/** {@code noun}: what a picture is called in the messages (a screenshot on Tickets, a photo on Service). */
+export function useTicketFiles(noun = 'screenshot') {
   const [images, setImages] = useState<PickedImage[]>([]);
   const [busy, setBusy] = useState(false);
   const voice = useVoiceRecorder();
@@ -24,10 +25,10 @@ export function useTicketFiles() {
     if (list.length === 0) {return;}
     const room = IMAGES_MAX - imagesRef.current.length;
     if (room <= 0) {
-      toast.error(`At most ${IMAGES_MAX} screenshots at a time`);
+      toast.error(`At most ${IMAGES_MAX} ${noun}s at a time`);
       return;
     }
-    if (list.length > room) {toast.error(`Only ${room} more screenshot${room === 1 ? '' : 's'} fit`);}
+    if (list.length > room) {toast.error(`Only ${room} more ${noun}${room === 1 ? '' : 's'} fit`);}
     setBusy(true);
     try {
       const added: PickedImage[] = [];
@@ -49,7 +50,7 @@ export function useTicketFiles() {
     } finally {
       setBusy(false);
     }
-  }, []);
+  }, [noun]);
 
   const remove = useCallback((i: number) => {
     setImages((old) => {

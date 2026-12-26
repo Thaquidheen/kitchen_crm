@@ -27,6 +27,7 @@ import {
   Ruler,
   Palette,
   CalendarCheck,
+  Wrench,
 } from 'lucide-react';
 import clsx from 'clsx';
 import logo from '../../assets/logo.png';
@@ -89,6 +90,7 @@ const navGroups: NavGroup[] = [
     items: [
       { label: 'Designs', path: ROUTES.DESIGNS, icon: <Palette size={18} />, designersAndAdmins: true, permission: 'designs.view' },
       { label: 'Production', path: ROUTES.PRODUCTION, icon: <Hammer size={18} />, permission: 'production.view' },
+      { label: 'Service', path: ROUTES.SERVICE, icon: <Wrench size={18} />, permission: 'service.view' },
       { label: 'Products', path: ROUTES.PRODUCTS, icon: <Package size={18} />, permission: 'products.view' },
       { label: 'Laser Meter', path: ROUTES.LASER_METER, icon: <Ruler size={18} /> },
     ],

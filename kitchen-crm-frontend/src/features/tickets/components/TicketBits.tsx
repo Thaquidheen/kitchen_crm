@@ -28,8 +28,11 @@ export function KindPill({ kind }: { kind: TicketKind }) {
 }
 
 /** A saved screenshot: a thumbnail that opens full size. */
-function SavedImage({ file, index }: { file: TicketAttachment; index: number }) {
-  const { data, isError } = useGetTicketFileQuery(file.id);
+/** How a saved file is fetched: the tickets' own address unless a page passes another (Service). */
+export type UseSavedFile = (id: number) => { data?: string; isError: boolean };
+
+function SavedImage({ file, index, useFile }: { file: TicketAttachment; index: number; useFile: UseSavedFile }) {
+  const { data, isError } = useFile(file.id);
   const [open, setOpen] = useState(false);
   const opener = useRef<HTMLButtonElement>(null);
   const closer = useRef<HTMLButtonElement>(null);
@@ -92,8 +95,8 @@ function SavedImage({ file, index }: { file: TicketAttachment; index: number }) 
  * A saved voice message. The player gets a blob address made from the fetched file: Safari on an
  * iPhone does not play or seek long data: addresses reliably. Freed when it leaves the screen.
  */
-function SavedVoice({ file }: { file: TicketAttachment }) {
-  const { data, isError } = useGetTicketFileQuery(file.id);
+function SavedVoice({ file, useFile }: { file: TicketAttachment; useFile: UseSavedFile }) {
+  const { data, isError } = useFile(file.id);
   const [url, setUrl] = useState<string | null>(null);
   useEffect(() => {
     if (!data) {return undefined;}
@@ -126,7 +129,7 @@ function SavedVoice({ file }: { file: TicketAttachment }) {
   );
 }
 
-export function SavedFiles({ files }: { files: TicketAttachment[] }) {
+export function SavedFiles({ files, useFile = useGetTicketFileQuery }: { files: TicketAttachment[]; useFile?: UseSavedFile }) {
   if (files.length === 0) {return null;}
   const images = files.filter((f) => f.kind === 'IMAGE');
   const voices = files.filter((f) => f.kind === 'AUDIO');
@@ -135,12 +138,12 @@ export function SavedFiles({ files }: { files: TicketAttachment[] }) {
       {images.length > 0 && (
         <div className="flex flex-wrap gap-2">
           {images.map((f, i) => (
-            <SavedImage key={f.id} file={f} index={i} />
+            <SavedImage key={f.id} file={f} index={i} useFile={useFile} />
           ))}
         </div>
       )}
       {voices.map((f) => (
-        <SavedVoice key={f.id} file={f} />
+        <SavedVoice key={f.id} file={f} useFile={useFile} />
       ))}
     </div>
   );

@@ -74,7 +74,9 @@ export type PermissionKey =
   | 'architects.visits'
   | 'architects.reminders'
   | 'tickets.raise'
-  | 'tickets.view_all';
+  | 'tickets.view_all'
+  | 'service.view'
+  | 'service.edit';
 
 /** What the signed-in person may do. */
 export interface MyPermissions {

@@ -74,6 +74,9 @@ export const ROUTES = {
   TICKETS: '/tickets',
   TICKET_NEW: '/tickets/new',
   TICKET_DETAIL: '/tickets/:id',
+  SERVICE: '/service',
+  SERVICE_NEW: '/service/new',
+  SERVICE_DETAIL: '/service/:id',
 
   // Laser meter: settings for everyone; Device Lab + adapters tabs for admins
   LASER_METER: '/laser-meter',
@@ -82,6 +85,9 @@ export const ROUTES = {
 // Helper functions to generate dynamic routes
 export const getCustomerDetailRoute = (id: number) => `/customers/${id}`;
 export const getTicketRoute = (id: number) => `/tickets/${id}`;
+export const getComplaintRoute = (id: number) => `/service/${id}`;
+/** Register a complaint, with the customer already chosen when coming from their page. */
+export const getNewComplaintRoute = (customerId?: number) => (customerId ? `/service/new?customer=${customerId}` : '/service/new');
 export const getSiteMeasurementRoute = (id: number) => `/customers/${id}/site-measurement`;
 export const getProductionDetailRoute = (customerId: number) =>
   `/production/customer/${customerId}`;

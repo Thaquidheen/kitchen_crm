@@ -37,6 +37,7 @@ import { CustomerReminders } from '../../features/customers/components/CustomerR
 import { CustomerActivityPanel } from '../../features/customers/components/CustomerActivityPanel';
 import { CustomerProductionTab } from '../../features/customers/components/CustomerProductionTab';
 import { CustomerRequirementSheet } from '../../features/customers/components/RequirementSheet';
+import { CustomerServiceTab } from '../../features/service/components/CustomerServiceTab';
 import {
   CustomerQuotationsTab,
   CustomerQuotationsSummary,
@@ -56,7 +57,7 @@ import { getSiteMeasurementRoute } from '../../routes/routes.config';
 
 // Timeline is gone as a tab — its feed now lives on Overview, where notes are written.
 // Requirements is the paper requirement sheet; seeing it comes with "See customer details".
-const TABS = ['Overview', 'Requirements', 'Reminders', 'Pipeline', 'Quotations', 'Production', 'Warranty'];
+const TABS = ['Overview', 'Requirements', 'Reminders', 'Pipeline', 'Quotations', 'Production', 'Service', 'Warranty'];
 
 const STATUS_OPTIONS: Array<{ value: CustomerStatus; label: string }> = [
   { value: 'LEAD', label: 'Lead' },
@@ -150,7 +151,8 @@ const CustomerDetailPage: React.FC = () => {
     (tab) =>
       (tab !== 'Reminders' || can('customers.reminders')) &&
       (tab !== 'Quotations' || can('customers.quotations')) &&
-      (tab !== 'Production' || can('customers.production')),
+      (tab !== 'Production' || can('customers.production')) &&
+      (tab !== 'Service' || can('service.view')),
   );
   const shownTab = tabs.includes(activeTab) ? activeTab : 'Overview';
 
@@ -381,6 +383,8 @@ const CustomerDetailPage: React.FC = () => {
         <CustomerQuotationsTab customerId={customer.id} />
       ) : shownTab === 'Production' ? (
         <CustomerProductionTab customerId={customer.id} />
+      ) : shownTab === 'Service' ? (
+        <CustomerServiceTab customerId={customer.id} />
       ) : shownTab === 'Requirements' ? null : (
         <div className="bg-background-800 border border-background-600 rounded-[14px] px-6 py-16 text-center">
           <div className="text-[14.5px] font-semibold text-text-900">{shownTab}</div>
