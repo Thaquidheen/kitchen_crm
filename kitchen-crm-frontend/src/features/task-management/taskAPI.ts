@@ -21,6 +21,29 @@ export interface ApiResponse<T> {
   message?: string;
 }
 
+/**
+ * Puts a task the server has just sent back into the admin's Team Tasks list, when it is loaded:
+ * "Seen" and reading a reply then move the row at once instead of after the next refetch.
+ * The answer carries the whole thread, so nothing on the row is lost.
+ */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+async function putIntoAssignedList({ dispatch, queryFulfilled }: { dispatch: (action: any) => unknown; queryFulfilled: Promise<{ data: EmployeeTask }> }) {
+  let task: EmployeeTask;
+  try {
+    ({ data: task } = await queryFulfilled);
+  } catch {
+    return; // the caller shows the error; nothing changed
+  }
+  dispatch(
+    taskAPI.util.updateQueryData('getTasksAssignedByMe', undefined, (list) => {
+      const i = list.findIndex((t) => t.id === task.id);
+      if (i >= 0) {
+        list[i] = task;
+      }
+    })
+  );
+}
+
 export const taskAPI = baseApi.injectEndpoints({
   endpoints: (builder) => ({
     // ============ Employee Tasks ============
@@ -253,6 +276,8 @@ export const taskAPI = baseApi.injectEndpoints({
         if (response.success && response.data) return response.data;
         throw new Error(response.message || 'Failed to update task');
       },
+      // The answer goes straight into Team Tasks, so the row moves at once instead of after the refetch.
+      onQueryStarted: (_id, api) => putIntoAssignedList(api),
     }),
 
     // Admin has seen every completion
@@ -260,6 +285,23 @@ export const taskAPI = baseApi.injectEndpoints({
       query: () => ({ url: '/tasks/employee/attention/seen-all', method: 'PUT' }),
       invalidatesTags: ['Tasks'],
       transformResponse: (response: ApiResponse<number>) => response.data ?? 0,
+      async onQueryStarted(_arg, { dispatch, queryFulfilled }) {
+        try {
+          await queryFulfilled;
+        } catch {
+          return;
+        }
+        const now = new Date().toISOString();
+        dispatch(
+          taskAPI.util.updateQueryData('getTasksAssignedByMe', undefined, (list) => {
+            list.forEach((t) => {
+              if (t.completed && !t.completionSeenAt) {
+                t.completionSeenAt = now;
+              }
+            });
+          })
+        );
+      },
     }),
 
     // Reply on an assigned task (assignee asking a doubt, or the admin answering). Returns the task
@@ -281,6 +323,7 @@ export const taskAPI = baseApi.injectEndpoints({
         if (response.success && response.data) return response.data;
         throw new Error(response.message || 'Failed to update task');
       },
+      onQueryStarted: (_id, api) => putIntoAssignedList(api),
     }),
 
     // ============ Admin Todos ============

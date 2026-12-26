@@ -28,11 +28,13 @@ import {
   useMarkTaskIncompleteMutation,
   useMarkCompletionSeenMutation,
   useMarkAllCompletionsSeenMutation,
+  useMarkTaskRepliesSeenMutation,
 } from '@/features/task-management/taskAPI';
 import type { EmployeeTask } from '@/features/task-management/types';
 import { usePriorityStyle, PRIORITY_LABEL } from '@/features/task-management/usePriorityStyle';
 import { fmtReminderDateTime } from '@/utils/reminderFormat';
 import { daysFromToday, dueCaption, localToday } from './taskDates';
+import { inNewReplies, offersSeen, seenSteps } from './teamTaskSeen';
 import {
   TaskReplyThread,
   latestReplyFromOtherSide,
@@ -70,6 +72,9 @@ export const TeamTasksTab: React.FC = () => {
   const [reopenTask] = useMarkTaskIncompleteMutation();
   const [seenOne] = useMarkCompletionSeenMutation();
   const [seenAll] = useMarkAllCompletionsSeenMutation();
+  const [repliesSeen] = useMarkTaskRepliesSeenMutation();
+  // Rows whose "Seen" is on its way, so a second tap does nothing.
+  const [seenBusy, setSeenBusy] = useState<Set<number>>(new Set());
   const pstyle = usePriorityStyle();
 
   // Composer
@@ -94,13 +99,29 @@ export const TeamTasksTab: React.FC = () => {
 
   // Reply threads open under their task
   const [openThreads, setOpenThreads] = useState<Set<number>>(new Set());
-  const toggleThread = (id: number) =>
-    setOpenThreads((prev) => {
+  // Opening a thread marks its replies read. Without this the task would then leave "New replies"
+  // and jump to another group (often the long Completed list) while it is being read, so a task
+  // opened with new replies stays where it was until its thread is closed.
+  const [keepInReplies, setKeepInReplies] = useState<Set<number>>(new Set());
+  const setIn = (setter: React.Dispatch<React.SetStateAction<Set<number>>>, id: number, on: boolean) =>
+    setter((prev) => {
+      if (prev.has(id) === on) {
+        return prev;
+      }
       const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
+      if (on) {
+        next.add(id);
+      } else {
+        next.delete(id);
+      }
       return next;
     });
+  const toggleThread = (id: number) => {
+    const opening = !openThreads.has(id);
+    const task = tasks.find((t) => t.id === id);
+    setIn(setOpenThreads, id, opening);
+    setIn(setKeepInReplies, id, opening && !!task && unreadRepliesFor(task, 'assigner') > 0);
+  };
 
   // Deep link from the bell (?task=ID): open that task's thread and bring it into view, once.
   const [searchParams] = useSearchParams();
@@ -109,7 +130,11 @@ export const TeamTasksTab: React.FC = () => {
   useEffect(() => {
     if (!linkedTask || linkedDone.current === linkedTask || !tasks.some((t) => t.id === linkedTask)) return;
     linkedDone.current = linkedTask;
-    setOpenThreads((prev) => new Set(prev).add(linkedTask));
+    const task = tasks.find((t) => t.id === linkedTask);
+    setIn(setOpenThreads, linkedTask, true);
+    if (task && unreadRepliesFor(task, 'assigner') > 0) {
+      setIn(setKeepInReplies, linkedTask, true);
+    }
     requestAnimationFrame(() =>
       document.getElementById(`team-task-${linkedTask}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' })
     );
@@ -162,23 +187,26 @@ export const TeamTasksTab: React.FC = () => {
     [tasks, staffFilter]
   );
 
+  // New replies, or opened with new replies and still being read (see keepInReplies).
+  const hasNew = (t: EmployeeTask) => inNewReplies(t, keepInReplies, openThreads);
+
   const counts = useMemo(
     () => ({
-      replies: filtered.filter((t) => unreadRepliesFor(t, 'assigner') > 0).length,
+      replies: filtered.filter(hasNew).length,
       review: filtered.filter((t) => t.completed && !t.completionSeenAt).length,
       overdue: filtered.filter((t) => !t.completed && t.taskDate < today).length,
       open: filtered.filter((t) => !t.completed).length,
       done: filtered.filter((t) => t.completed).length,
     }),
-    [filtered, today]
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- hasNew reads these two sets
+    [filtered, today, keepInReplies, openThreads]
   );
 
   const groups: Group[] = useMemo(() => {
     const byDate = (a: EmployeeTask, b: EmployeeTask) => a.taskDate.localeCompare(b.taskDate);
     const byDoneDesc = (a: EmployeeTask, b: EmployeeTask) => (b.completedAt ?? '').localeCompare(a.completedAt ?? '');
-    // A task with unread replies is listed once, under "New replies"; once read it drops back into
-    // its normal group — nothing is shown twice.
-    const hasNew = (t: EmployeeTask) => unreadRepliesFor(t, 'assigner') > 0;
+    // A task with unread replies is listed once, under "New replies"; once read (and its thread
+    // closed) it drops back into its normal group — nothing is shown twice.
     const replied = filtered.filter(hasNew).sort((a, b) => (b.lastReplyAt ?? '').localeCompare(a.lastReplyAt ?? ''));
     const rest = filtered.filter((t) => !hasNew(t));
     const open = rest.filter((t) => !t.completed);
@@ -188,7 +216,7 @@ export const TeamTasksTab: React.FC = () => {
         label: 'New replies from staff',
         st: 'potential',
         items: replied,
-        hint: 'open the thread to read and answer',
+        hint: 'open the thread to read and answer, or tap Seen',
       },
       {
         key: 'review',
@@ -208,7 +236,8 @@ export const TeamTasksTab: React.FC = () => {
     if (status === 'OPEN') return all.filter((g) => g.key === 'overdue' || g.key === 'today' || g.key === 'upcoming');
     if (status === 'DONE') return all.filter((g) => g.key === 'review' || g.key === 'done');
     return all;
-  }, [filtered, status, today]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- hasNew reads these two sets
+  }, [filtered, status, today, keepInReplies, openThreads]);
 
   const staffChips = useMemo(() => {
     const names = new Map<number, string>();
@@ -275,11 +304,27 @@ export const TeamTasksTab: React.FC = () => {
     }
   };
 
+  // "Seen" clears what is waiting on the row: the completion, and any new staff reply with it —
+  // before, a completed task with a new reply stayed under "New replies" after "Seen".
   const doSeen = async (t: EmployeeTask) => {
+    if (seenBusy.has(t.id)) {
+      return;
+    }
+    setIn(setSeenBusy, t.id, true);
+    const steps = seenSteps(t);
     try {
-      await seenOne(t.id).unwrap();
+      if (steps.completion) {
+        await seenOne(t.id).unwrap();
+      }
+      if (steps.replies) {
+        await repliesSeen(t.id).unwrap();
+      }
+      setIn(setKeepInReplies, t.id, false);
+      toast.success(t.completed ? 'Marked as seen — moved to Completed' : 'Marked as seen');
     } catch (e: any) {
       toast.error(e?.message || e?.data?.message || 'Failed to update task');
+    } finally {
+      setIn(setSeenBusy, t.id, false);
     }
   };
 
@@ -565,11 +610,12 @@ export const TeamTasksTab: React.FC = () => {
                       <MessageCircle size={13} />
                       {unread > 0 ? `${unread} new` : t.replyCount ? `${t.replyCount}` : 'Reply'}
                     </button>
-                    {t.completed && !t.completionSeenAt && (
+                    {offersSeen(t) && (
                       <button
                         onClick={() => doSeen(t)}
-                        title="Mark as seen"
-                        className="inline-flex items-center gap-1 h-7 px-2.5 rounded-lg text-[12px] font-medium transition-colors"
+                        disabled={seenBusy.has(t.id)}
+                        title={unread > 0 ? 'Mark the new reply as read' : 'Mark as seen'}
+                        className="inline-flex items-center gap-1 h-7 px-2.5 rounded-lg text-[12px] font-medium transition-colors disabled:opacity-60"
                         style={{ background: 'var(--st-confirmed-bg)', color: 'var(--st-confirmed-fg)' }}
                       >
                         <Eye size={13} /> Seen
