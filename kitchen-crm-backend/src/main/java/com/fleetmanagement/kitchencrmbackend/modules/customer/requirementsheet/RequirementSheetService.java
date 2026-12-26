@@ -47,6 +47,89 @@ public class RequirementSheetService {
     private CustomerRequirementItemRepository repository;
     @Autowired
     private CustomerRepository customerRepository;
+    @Autowired
+    private CustomerRequirementSheetRepository sheetRepository;
+
+    public static final String SHEET_NOT_FOUND = "That requirement sheet is not there any more: reload the page";
+    /** The first kitchen sheet: its rows have no prefix (every sheet before V177). */
+    public static final String MAIN = "main";
+    /** A wardrobe customer's first wardrobe sheet before anything is written in it. */
+    public static final String NEW_WARDROBE = "new-wardrobe";
+    private static final int MAX_SHEETS = 20;
+    private static final int MAX_SHEET_NAME = 60;
+    private static final java.util.regex.Pattern SHEET_PREFIX = java.util.regex.Pattern.compile("^s(\\d+):");
+
+    /** One of a customer's sheets as the screens see it. {@code prefix} is null for a sheet not written yet. */
+    public record SheetRef(String key, String kind, String name, Long id, String prefix) {
+    }
+
+    /** The sheet an item row belongs to: its id, or null for the first kitchen sheet. */
+    static Long sheetIdOf(String itemKey) {
+        java.util.regex.Matcher m = itemKey == null ? null : SHEET_PREFIX.matcher(itemKey);
+        return m != null && m.find() ? Long.valueOf(m.group(1)) : null;
+    }
+
+    /** The item key without its sheet prefix. */
+    static String strip(String itemKey) {
+        java.util.regex.Matcher m = itemKey == null ? null : SHEET_PREFIX.matcher(itemKey);
+        return m != null && m.find() ? itemKey.substring(m.end()) : itemKey;
+    }
+
+    /**
+     * The customer's sheets in order: the first kitchen sheet (when they are a kitchen customer, have
+     * answers in it, or have nothing else), then the sheets added, then a first wardrobe sheet for a
+     * wardrobe customer who has none yet.
+     */
+    List<SheetRef> sheets(Customer customer, List<CustomerRequirementItem> rows, List<CustomerRequirementSheet> stored) {
+        List<com.fleetmanagement.kitchencrmbackend.modules.customer.entity.Customer.ProjectType> types =
+                com.fleetmanagement.kitchencrmbackend.modules.customer.entity.ProjectTypes.list(customer.getProjectTypes());
+        CustomerRequirementSheet legacy = stored.stream().filter(x -> Boolean.TRUE.equals(x.getLegacy())).findFirst().orElse(null);
+        boolean mainRows = rows.stream().anyMatch(r -> sheetIdOf(r.getItemKey()) == null);
+        List<SheetRef> out = new ArrayList<>();
+        boolean kitchenCustomer = types.isEmpty()
+                || types.contains(com.fleetmanagement.kitchencrmbackend.modules.customer.entity.Customer.ProjectType.KITCHEN);
+        if (legacy != null || mainRows || kitchenCustomer) {
+            out.add(new SheetRef(MAIN, RequirementSheetCatalogue.KITCHEN, legacy != null ? legacy.getName() : "Kitchen", null, ""));
+        }
+        for (CustomerRequirementSheet x : stored) {
+            if (!Boolean.TRUE.equals(x.getLegacy())) {
+                out.add(new SheetRef(String.valueOf(x.getId()), x.getKind(), x.getName(), x.getId(), "s" + x.getId() + ":"));
+            }
+        }
+        boolean wardrobeCustomer =
+                types.contains(com.fleetmanagement.kitchencrmbackend.modules.customer.entity.Customer.ProjectType.WARDROBE);
+        if (wardrobeCustomer && out.stream().noneMatch(x -> RequirementSheetCatalogue.WARDROBE.equals(x.kind()))) {
+            out.add(new SheetRef(NEW_WARDROBE, RequirementSheetCatalogue.WARDROBE, "Wardrobe", null, null));
+        }
+        if (out.isEmpty()) {
+            out.add(new SheetRef(MAIN, RequirementSheetCatalogue.KITCHEN, "Kitchen", null, ""));
+        }
+        return out;
+    }
+
+    /** The rows of one sheet (none for a sheet not written yet). */
+    private static List<CustomerRequirementItem> rowsOf(SheetRef sheet, List<CustomerRequirementItem> rows) {
+        if (sheet.prefix() == null) {
+            return List.of();
+        }
+        List<CustomerRequirementItem> out = new ArrayList<>();
+        for (CustomerRequirementItem r : rows) {
+            Long id = sheetIdOf(r.getItemKey());
+            if (sheet.id() == null ? id == null : sheet.id().equals(id)) {
+                out.add(r);
+            }
+        }
+        return out;
+    }
+
+    private static SheetRef find(List<SheetRef> sheets, String key, String onlyKind) {
+        List<SheetRef> allowed = onlyKind == null ? sheets
+                : sheets.stream().filter(x -> onlyKind.equals(x.kind())).toList();
+        if (key == null || key.isBlank()) {
+            return allowed.isEmpty() ? null : allowed.get(0);
+        }
+        return allowed.stream().filter(x -> x.key().equals(key.trim())).findFirst().orElse(null);
+    }
 
     /** Why a save is refused; caught in {@link #save}, before anything was written. */
     private static final class Refused extends RuntimeException {
@@ -59,11 +142,28 @@ public class RequirementSheetService {
 
     @Transactional(readOnly = true)
     public ApiResponse<RequirementSheetDto> get(Long customerId) {
+        return get(customerId, null, null);
+    }
+
+    /**
+     * One of the customer's sheets ({@code sheetKey}: "main", a sheet id, "new-wardrobe"; the first
+     * when left out). {@code onlyKind} keeps to KITCHEN or WARDROBE sheets (the designer of a wardrobe
+     * design sees the wardrobe sheets).
+     */
+    @Transactional(readOnly = true)
+    public ApiResponse<RequirementSheetDto> get(Long customerId, String sheetKey, String onlyKind) {
         Customer customer = customerId == null ? null : customerRepository.findById(customerId).orElse(null);
         if (customer == null) {
             return ApiResponse.error(CUSTOMER_NOT_FOUND);
         }
-        return ApiResponse.success(sheet(customer, repository.findByCustomerIdOrderByIdAsc(customerId)));
+        List<CustomerRequirementItem> rows = repository.findByCustomerIdOrderByIdAsc(customerId);
+        List<SheetRef> sheets = sheets(customer, rows, sheetRepository.findByCustomerIdOrderByPositionAscIdAsc(customerId));
+        SheetRef sheet = find(sheets, sheetKey, onlyKind);
+        if (sheet == null) {
+            return ApiResponse.error(SHEET_NOT_FOUND);
+        }
+        List<SheetRef> shown = onlyKind == null ? sheets : sheets.stream().filter(x -> onlyKind.equals(x.kind())).toList();
+        return ApiResponse.success(sheet(customer, rowsOf(sheet, rows), sheet, shown, rows));
     }
 
     // ------------------------------------------------------------------ save
@@ -85,20 +185,41 @@ public class RequirementSheetService {
 
     public ApiResponse<RequirementSheetDto> save(Long customerId, RequirementSheetSaveRequest request,
                                                  Long userId, String userName) {
+        return save(customerId, null, request, userId, userName);
+    }
+
+    public ApiResponse<RequirementSheetDto> save(Long customerId, String sheetKey, RequirementSheetSaveRequest request,
+                                                 Long userId, String userName) {
         Customer customer = customerId == null ? null : customerRepository.findById(customerId).orElse(null);
         if (customer == null) {
             return ApiResponse.error(CUSTOMER_NOT_FOUND);
         }
+        List<CustomerRequirementItem> allRows = repository.findByCustomerIdOrderByIdAsc(customerId);
+        List<CustomerRequirementSheet> stored = sheetRepository.findByCustomerIdOrderByPositionAscIdAsc(customerId);
+        SheetRef sheet = find(sheets(customer, allRows, stored), sheetKey, null);
+        if (sheet == null) {
+            return ApiResponse.error(SHEET_NOT_FOUND);
+        }
+        RequirementSheetCatalogue.Catalogue cat = RequirementSheetCatalogue.of(sheet.kind());
         List<ItemChange> changes = request == null || request.getItems() == null ? List.of() : request.getItems();
         if (changes.size() > MAX_ITEMS_PER_SAVE) {
             return ApiResponse.error("Too many items in one save: at most " + MAX_ITEMS_PER_SAVE);
         }
-        List<CustomerRequirementItem> rows = repository.findByCustomerIdOrderByIdAsc(customerId);
+        List<CustomerRequirementItem> rows = rowsOf(sheet, allRows);
         List<Planned> plan;
         try {
-            plan = plan(changes, rows);
+            plan = plan(changes, rows, cat);
         } catch (Refused refused) {
             return ApiResponse.error(refused.getMessage());
+        }
+        // A wardrobe sheet shown before anything was written in it is made now (checked first, so a
+        // refused save makes no sheet).
+        String prefix = sheet.prefix();
+        String savedKey = sheet.key();
+        if (prefix == null) {
+            CustomerRequirementSheet made = newSheet(customerId, sheet.kind(), sheet.name(), stored);
+            prefix = "s" + made.getId() + ":";
+            savedKey = String.valueOf(made.getId());
         }
 
         LocalDateTime now = LocalDateTime.now();
@@ -120,7 +241,7 @@ public class RequirementSheetService {
             if (row == null) {
                 row = new CustomerRequirementItem();
                 row.setCustomerId(customerId);
-                row.setItemKey(p.key);
+                row.setItemKey(prefix + p.key);
                 row.setSectionKey(p.section);
                 row.setSortOrder(p.sortOrder);
             }
@@ -137,17 +258,145 @@ public class RequirementSheetService {
         repository.deleteAll(toDelete);
         repository.saveAll(toSave);
         repository.flush();
-        return ApiResponse.success("Requirement sheet saved",
-                sheet(customer, repository.findByCustomerIdOrderByIdAsc(customerId)));
+        ApiResponse<RequirementSheetDto> after = get(customerId, savedKey, null);
+        return Boolean.TRUE.equals(after.getSuccess()) ? ApiResponse.success("Requirement sheet saved", after.getData()) : after;
     }
 
-    private List<Planned> plan(List<ItemChange> changes, List<CustomerRequirementItem> rows) {
+    private CustomerRequirementSheet newSheet(Long customerId, String kind, String name, List<CustomerRequirementSheet> stored) {
+        LocalDateTime now = LocalDateTime.now();
+        CustomerRequirementSheet x = new CustomerRequirementSheet();
+        x.setCustomerId(customerId);
+        x.setKind(kind);
+        x.setName(name);
+        x.setPosition(stored.stream().mapToInt(s -> s.getPosition() == null ? 0 : s.getPosition()).max().orElse(0) + 1);
+        x.setLegacy(false);
+        x.setCreatedAt(now);
+        x.setUpdatedAt(now);
+        return sheetRepository.saveAndFlush(x);
+    }
+
+    // ------------------------------------------------------------------ sheets: add, rename, remove
+
+    private static String sheetName(String raw) {
+        String name = raw == null ? null : raw.trim();
+        if (name == null || name.isEmpty()) {
+            return null;
+        }
+        if (name.codePointCount(0, name.length()) > MAX_SHEET_NAME) {
+            throw new Refused("A sheet name can be up to " + MAX_SHEET_NAME + " characters");
+        }
+        return name;
+    }
+
+    /** Adds a kitchen or a wardrobe sheet; without a name it is "Kitchen 2", "Wardrobe 3"… */
+    public ApiResponse<RequirementSheetDto> addSheet(Long customerId, String kind, String rawName) {
+        Customer customer = customerId == null ? null : customerRepository.findById(customerId).orElse(null);
+        if (customer == null) {
+            return ApiResponse.error(CUSTOMER_NOT_FOUND);
+        }
+        String k = kind == null ? null : kind.trim().toUpperCase(Locale.ROOT);
+        if (!RequirementSheetCatalogue.KITCHEN.equals(k) && !RequirementSheetCatalogue.WARDROBE.equals(k)) {
+            return ApiResponse.error("Choose a kitchen or a wardrobe sheet");
+        }
+        String name;
+        try {
+            name = sheetName(rawName);
+        } catch (Refused refused) {
+            return ApiResponse.error(refused.getMessage());
+        }
+        List<CustomerRequirementItem> rows = repository.findByCustomerIdOrderByIdAsc(customerId);
+        List<CustomerRequirementSheet> stored = sheetRepository.findByCustomerIdOrderByPositionAscIdAsc(customerId);
+        List<SheetRef> sheets = sheets(customer, rows, stored);
+        if (stored.stream().filter(x -> !Boolean.TRUE.equals(x.getLegacy())).count() >= MAX_SHEETS) {
+            return ApiResponse.error("A customer can have at most " + MAX_SHEETS + " requirement sheets");
+        }
+        if (name == null) {
+            // The first wardrobe of a wardrobe customer is already offered: a new one is the next number.
+            long sameKind = sheets.stream().filter(x -> k.equals(x.kind())).count();
+            name = (RequirementSheetCatalogue.WARDROBE.equals(k) ? "Wardrobe " : "Kitchen ") + (sameKind + 1);
+        }
+        CustomerRequirementSheet made = newSheet(customerId, k, name, stored);
+        return get(customerId, String.valueOf(made.getId()), null);
+    }
+
+    public ApiResponse<RequirementSheetDto> renameSheet(Long customerId, String sheetKey, String rawName) {
+        Customer customer = customerId == null ? null : customerRepository.findById(customerId).orElse(null);
+        if (customer == null) {
+            return ApiResponse.error(CUSTOMER_NOT_FOUND);
+        }
+        String name;
+        try {
+            name = sheetName(rawName);
+        } catch (Refused refused) {
+            return ApiResponse.error(refused.getMessage());
+        }
+        if (name == null) {
+            return ApiResponse.error("Give the sheet a name");
+        }
+        List<CustomerRequirementItem> rows = repository.findByCustomerIdOrderByIdAsc(customerId);
+        List<CustomerRequirementSheet> stored = sheetRepository.findByCustomerIdOrderByPositionAscIdAsc(customerId);
+        SheetRef sheet = find(sheets(customer, rows, stored), sheetKey, null);
+        if (sheet == null) {
+            return ApiResponse.error(SHEET_NOT_FOUND);
+        }
+        String key = sheet.key();
+        if (sheet.id() != null) {
+            CustomerRequirementSheet x = stored.stream().filter(s -> s.getId().equals(sheet.id())).findFirst().orElseThrow();
+            x.setName(name);
+            x.setUpdatedAt(LocalDateTime.now());
+            sheetRepository.save(x);
+        } else if (MAIN.equals(sheet.key())) {
+            // The first kitchen sheet keeps its rows as they are; only its name is kept in a row.
+            CustomerRequirementSheet legacy = stored.stream().filter(s -> Boolean.TRUE.equals(s.getLegacy())).findFirst().orElse(null);
+            if (legacy == null) {
+                legacy = new CustomerRequirementSheet();
+                legacy.setCustomerId(customerId);
+                legacy.setKind(RequirementSheetCatalogue.KITCHEN);
+                legacy.setPosition(0);
+                legacy.setLegacy(true);
+                legacy.setCreatedAt(LocalDateTime.now());
+            }
+            legacy.setName(name);
+            legacy.setUpdatedAt(LocalDateTime.now());
+            sheetRepository.save(legacy);
+        } else {
+            key = String.valueOf(newSheet(customerId, sheet.kind(), name, stored).getId());
+        }
+        sheetRepository.flush();
+        return get(customerId, key, null);
+    }
+
+    /** Removes an added sheet with everything written in it. The first kitchen sheet stays. */
+    public ApiResponse<RequirementSheetDto> removeSheet(Long customerId, String sheetKey) {
+        Customer customer = customerId == null ? null : customerRepository.findById(customerId).orElse(null);
+        if (customer == null) {
+            return ApiResponse.error(CUSTOMER_NOT_FOUND);
+        }
+        List<CustomerRequirementItem> rows = repository.findByCustomerIdOrderByIdAsc(customerId);
+        List<CustomerRequirementSheet> stored = sheetRepository.findByCustomerIdOrderByPositionAscIdAsc(customerId);
+        SheetRef sheet = find(sheets(customer, rows, stored), sheetKey, null);
+        if (sheet == null) {
+            return ApiResponse.error(SHEET_NOT_FOUND);
+        }
+        if (sheet.id() == null) {
+            return ApiResponse.error(MAIN.equals(sheet.key())
+                    ? "The first kitchen sheet stays: clear what is marked in it instead"
+                    : "Nothing is written in this sheet yet");
+        }
+        repository.deleteAll(rowsOf(sheet, rows));
+        sheetRepository.deleteById(sheet.id());
+        sheetRepository.flush();
+        return get(customerId, null, null);
+    }
+
+    private List<Planned> plan(List<ItemChange> changes, List<CustomerRequirementItem> rows,
+                               RequirementSheetCatalogue.Catalogue cat) {
         Map<String, CustomerRequirementItem> byKey = new HashMap<>();
         Map<String, Integer> lastSort = new HashMap<>();
         int customRows = 0;
         for (CustomerRequirementItem row : rows) {
-            byKey.put(row.getItemKey(), row);
-            if (RequirementSheetCatalogue.isCustomKey(row.getItemKey())) {
+            byKey.put(strip(row.getItemKey()), row);
+            if (RequirementSheetCatalogue.isCustomKey(strip(row.getItemKey()))) {
                 customRows++;
                 if (row.getSortOrder() != null) {
                     lastSort.merge(row.getSectionKey(), row.getSortOrder(), Integer::max);
@@ -171,7 +420,7 @@ public class RequirementSheetService {
                     throw new Refused("Say which item to remove");
                 }
                 String section = trimToNull(change.getSection());
-                if (RequirementSheetCatalogue.section(section) == null) {
+                if (cat.section(section) == null) {
                     throw new Refused("Unknown section: " + (section == null ? "none given" : section));
                 }
                 if (++customRows > MAX_CUSTOM_ROWS) {
@@ -204,15 +453,15 @@ public class RequirementSheetService {
                     p.label = !remove && change.has("label") ? label(change.getLabel()) : row.getLabel();
                     options = List.of();
                 } else {
-                    Item item = RequirementSheetCatalogue.item(key);
+                    Item item = cat.item(key);
                     if (item == null) {
                         throw new Refused("Unknown item: " + key);
                     }
                     p.row = byKey.get(key);
-                    p.section = RequirementSheetCatalogue.sectionOf(key);
+                    p.section = cat.sectionOf(key);
                     options = item.options();
                 }
-                name = p.custom ? p.label : RequirementSheetCatalogue.item(key).label();
+                name = p.custom ? p.label : cat.item(key).label();
                 if (remove) {
                     // A custom row goes; a checklist item is cleared, which is the same as no row.
                     p.delete = true;
@@ -377,15 +626,18 @@ public class RequirementSheetService {
 
     // ------------------------------------------------------------------ building the sheet
 
-    private static RequirementSheetDto sheet(Customer customer, List<CustomerRequirementItem> rows) {
+    private static RequirementSheetDto sheet(Customer customer, List<CustomerRequirementItem> rows, SheetRef ref,
+                                             List<SheetRef> sheets, List<CustomerRequirementItem> allRows) {
+        RequirementSheetCatalogue.Catalogue cat = RequirementSheetCatalogue.of(ref.kind());
         Map<String, CustomerRequirementItem> byKey = new HashMap<>();
         Map<String, List<CustomerRequirementItem>> customBySection = new HashMap<>();
         CustomerRequirementItem latest = null;
         for (CustomerRequirementItem row : rows) {
-            if (RequirementSheetCatalogue.isCustomKey(row.getItemKey())) {
+            String key = strip(row.getItemKey());
+            if (RequirementSheetCatalogue.isCustomKey(key)) {
                 customBySection.computeIfAbsent(row.getSectionKey(), k -> new ArrayList<>()).add(row);
             } else {
-                byKey.put(row.getItemKey(), row);
+                byKey.put(key, row);
             }
             if (latest == null || (row.getUpdatedAt() != null && row.getUpdatedAt().isAfter(latest.getUpdatedAt()))) {
                 latest = row;
@@ -397,14 +649,14 @@ public class RequirementSheetService {
 
         Counts counts = new Counts();
         List<SectionDto> sections = new ArrayList<>();
-        for (Section section : RequirementSheetCatalogue.SECTIONS) {
+        for (Section section : cat.sections()) {
             List<ItemDto> items = new ArrayList<>();
             for (Item item : section.items()) {
                 items.add(item(item.key(), item.label(), false, item.options(), byKey.get(item.key()), counts));
             }
             List<CustomerRequirementItem> custom = customBySection.getOrDefault(section.key(), List.of());
             custom.stream().sorted(customOrder)
-                    .forEach(row -> items.add(item(row.getItemKey(), row.getLabel(), true, List.of(), row, counts)));
+                    .forEach(row -> items.add(item(strip(row.getItemKey()), row.getLabel(), true, List.of(), row, counts)));
             SectionDto dto = new SectionDto();
             dto.setKey(section.key());
             dto.setTitle(section.title());
@@ -418,6 +670,20 @@ public class RequirementSheetService {
         dto.setCustomerName(customer.getName());
         dto.setSections(sections);
         dto.setCounts(counts);
+        dto.setSheetKey(ref.key());
+        dto.setSheetKind(ref.kind());
+        dto.setSheetName(ref.name());
+        List<RequirementSheetDto.SheetSummary> summaries = new ArrayList<>();
+        for (SheetRef x : sheets) {
+            RequirementSheetDto.SheetSummary s = new RequirementSheetDto.SheetSummary();
+            s.setKey(x.key());
+            s.setKind(x.kind());
+            s.setName(x.name());
+            s.setNeeded((int) rowsOf(x, allRows).stream().filter(r -> NEEDED.equals(r.getStatus())).count());
+            s.setRemovable(x.id() != null);
+            summaries.add(s);
+        }
+        dto.setSheets(summaries);
         if (latest != null) {
             dto.setUpdatedAt(latest.getUpdatedAt());
             dto.setUpdatedByName(latest.getUpdatedByName());

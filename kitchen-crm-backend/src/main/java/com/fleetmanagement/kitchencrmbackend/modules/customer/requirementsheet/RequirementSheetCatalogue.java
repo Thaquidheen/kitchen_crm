@@ -101,6 +101,104 @@ public final class RequirementSheetCatalogue {
             // Nothing fixed here: whatever else the client asked for is added as custom rows.
             section("special", "Special Requirements", "Anything else the client asked for"));
 
+    /** The kitchen checklist (the sheet every customer had before V177). */
+    public static final String KITCHEN = "KITCHEN";
+    /** The wardrobe checklist (V177; the owner's list, 2026-12-26). */
+    public static final String WARDROBE = "WARDROBE";
+
+    public static final List<Section> WARDROBE_SECTIONS = List.of(
+            section("w_type", "Wardrobe Type", null,
+                    item("w_type.hinged", "Hinged Doors"),
+                    item("w_type.sliding", "Sliding Doors"),
+                    item("w_type.walk_in", "Walk-in Wardrobe"),
+                    item("w_type.open", "Open Wardrobe")),
+            section("w_material", "Carcass Material", null,
+                    item("w_material.boilo", "Boilo board"),
+                    item("w_material.plywood", "Plywood"),
+                    item("w_material.ss", "Stainless Steel (SS)")),
+            section("w_fittings", "Internal Fittings", null,
+                    item("w_fittings.hanging_rail", "Hanging Rail"),
+                    item("w_fittings.shelves", "Shelves"),
+                    item("w_fittings.drawers", "Drawers"),
+                    item("w_fittings.trouser_pullout", "Trouser Pull-out"),
+                    item("w_fittings.tie_belt", "Tie & Belt Organiser"),
+                    item("w_fittings.jewellery_tray", "Jewellery Tray"),
+                    item("w_fittings.shoe_rack", "Shoe Rack"),
+                    item("w_fittings.locker", "Locker"),
+                    item("w_fittings.saree_pullout", "Saree Pull-out"),
+                    item("w_fittings.mirror_pullout", "Mirror Pull-out"),
+                    item("w_fittings.loft", "Loft")),
+            section("w_extras", "Extras", null,
+                    item("w_extras.shutter_mirror", "Mirror on Shutter"),
+                    item("w_extras.dressing_unit", "Dressing Unit"),
+                    item("w_extras.study_table", "Study Table"),
+                    item("w_extras.tv_unit", "TV Unit"),
+                    item("w_extras.profile_led", "Profile LED Light"),
+                    item("w_extras.sensor_light", "Sensor Light")),
+            section("w_handles", "Handles", null,
+                    item("w_handles.profile", "Profile Handle"),
+                    item("w_handles.knob", "Knob"),
+                    item("w_handles.g_profile", "Handleless (G-profile)"),
+                    item("w_handles.concealed", "Concealed Handle")),
+            section("w_door_material", "Door Material", null,
+                    item("w_door_material.boilo", "Boilo Board"),
+                    item("w_door_material.aluminium_glass", "Aluminium frame with Glass")),
+            section("w_door_finish", "Door Finish", null,
+                    item("w_door_finish.acrylic_15", "Acrylic 1.5 mm"),
+                    item("w_door_finish.laminate", "Laminate"),
+                    item("w_door_finish.luvih", "Luvih"),
+                    item("w_door_finish.acrylic_2", "Acrylic 2 mm"),
+                    item("w_door_finish.acrylic_3", "Acrylic 3 mm"),
+                    item("w_door_finish.pu", "PU"),
+                    item("w_door_finish.framed_laminate", "Framed Shutter with Laminate"),
+                    item("w_door_finish.lacquered_glass", "Lacquered Glass"),
+                    item("w_door_finish.black_glass", "Black Painted Glass"),
+                    item("w_door_finish.ceramic", "Ceramic")),
+            section("w_surface", "Surface Finish", null,
+                    item("w_surface.matt", "Matt"),
+                    item("w_surface.glossy", "Glossy")),
+            section("w_special", "Special Requirements", "Anything else the client asked for"));
+
+    /** One kind's checklist, looked up by key. */
+    public record Catalogue(List<Section> sections, Map<String, Section> sectionByKey, Map<String, Item> itemByKey,
+                            Map<String, String> sectionOfItem) {
+        public Section section(String key) {
+            return key == null ? null : sectionByKey.get(key);
+        }
+
+        public Item item(String key) {
+            return key == null ? null : itemByKey.get(key);
+        }
+
+        public String sectionOf(String itemKey) {
+            return itemKey == null ? null : sectionOfItem.get(itemKey);
+        }
+    }
+
+    private static Catalogue catalogue(List<Section> sections) {
+        Map<String, Section> bySection = new LinkedHashMap<>();
+        Map<String, Item> byItem = new LinkedHashMap<>();
+        Map<String, String> sectionOf = new LinkedHashMap<>();
+        for (Section s : sections) {
+            bySection.put(s.key(), s);
+            for (Item i : s.items()) {
+                if (byItem.put(i.key(), i) != null || i.key().startsWith(CUSTOM_PREFIX)) {
+                    throw new IllegalStateException("Requirement sheet item key used twice or reserved: " + i.key());
+                }
+                sectionOf.put(i.key(), s.key());
+            }
+        }
+        return new Catalogue(sections, bySection, byItem, sectionOf);
+    }
+
+    private static final Catalogue KITCHEN_CATALOGUE = catalogue(SECTIONS);
+    private static final Catalogue WARDROBE_CATALOGUE = catalogue(WARDROBE_SECTIONS);
+
+    /** The checklist of a kind of sheet: WARDROBE, or the kitchen one for anything else. */
+    public static Catalogue of(String kind) {
+        return WARDROBE.equals(kind) ? WARDROBE_CATALOGUE : KITCHEN_CATALOGUE;
+    }
+
     private static final Map<String, Section> SECTION_BY_KEY = new LinkedHashMap<>();
     private static final Map<String, Item> ITEM_BY_KEY = new LinkedHashMap<>();
     private static final Map<String, String> SECTION_OF_ITEM = new LinkedHashMap<>();

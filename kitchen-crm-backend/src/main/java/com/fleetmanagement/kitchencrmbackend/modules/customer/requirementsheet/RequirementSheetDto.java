@@ -24,6 +24,25 @@ public class RequirementSheetDto {
     /** The latest change to any item, and who made it; null while nothing was entered. */
     private LocalDateTime updatedAt;
     private String updatedByName;
+    /** Which sheet this is (V177): "main", a sheet id, or "new-wardrobe"; KITCHEN or WARDROBE; its name. */
+    private String sheetKey;
+    private String sheetKind;
+    private String sheetName;
+    /** All of the customer's sheets, for the tabs above it. */
+    private List<SheetSummary> sheets;
+
+    @Getter
+    @Setter
+    @NoArgsConstructor
+    public static class SheetSummary {
+        private String key;
+        private String kind;
+        private String name;
+        /** Items marked Needed in it. */
+        private int needed;
+        /** An added sheet can be removed; the first kitchen sheet and an unwritten one cannot. */
+        private boolean removable;
+    }
 
     @Getter
     @Setter
