@@ -37,6 +37,12 @@ class AttendanceRulesInterceptorTest {
         assertEquals(Permission.ATTENDANCE_REGISTER, PermissionInterceptor.needed("DELETE", BASE + "/me/work-summary"));
         assertEquals(Permission.ATTENDANCE_REGISTER, PermissionInterceptor.needed("POST", BASE + "/work-summaries"));
         assertEquals(Permission.ATTENDANCE_REGISTER, PermissionInterceptor.needed("GET", BASE + "/me/work-summary/5"));
+        // The voice message: recorded and removed with check-in, played as checked in the service.
+        assertEquals(Permission.ATTENDANCE_MARK, PermissionInterceptor.needed("POST", BASE + "/me/work-summary/voice"));
+        assertEquals(Permission.ATTENDANCE_MARK, PermissionInterceptor.needed("DELETE", BASE + "/me/work-summary/voice"));
+        assertNull(PermissionInterceptor.needed("GET", BASE + "/work-summaries/voice/7"));
+        assertEquals(Permission.ATTENDANCE_REGISTER, PermissionInterceptor.needed("PUT", BASE + "/me/work-summary/voice"));
+        assertEquals(Permission.ATTENDANCE_REGISTER, PermissionInterceptor.needed("GET", BASE + "/work-summaries/voice/7/x"));
     }
 
     @Test

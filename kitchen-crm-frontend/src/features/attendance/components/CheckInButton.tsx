@@ -28,6 +28,7 @@ import { checkButtonState, fmtClock, fmtHours, stColours } from '../attendanceRu
 import { fixIssue, fixUnanswered, getPhoneLocation, placeToast, type PhoneIssue } from '../location';
 import type { Shot } from '../camera';
 import type { CheckBody } from '../types';
+import { WorkSummaryCard } from './WorkSummaryCard';
 import { LocationPrompt } from './LocationPrompt';
 import { PhotoCapture } from './PhotoCapture';
 
@@ -45,6 +46,13 @@ export const CheckInButton: React.FC = () => {
   const [checkIn, { isLoading: checkingIn }] = useCheckInMutation();
   const [checkOut, { isLoading: checkingOut }] = useCheckOutMutation();
   const [confirmOpen, setConfirmOpen] = useState(false);
+  /** Checked out: the day's work summary is offered (optional), with a voice button. */
+  const [summaryFor, setSummaryFor] = useState<string | null>(null);
+  /** A voice message is being recorded or saved in it: the window stays open until that is done. */
+  const [summaryBusy, setSummaryBusy] = useState(false);
+  const closeSummary = () => {
+    if (!summaryBusy) {setSummaryFor(null);}
+  };
   const [note, setNote] = useState('');
   /** The photo is being taken, for a check-in or a check-out. */
   const [camera, setCamera] = useState<'in' | 'out' | null>(null);
@@ -82,6 +90,8 @@ export const CheckInButton: React.FC = () => {
       const t = await checkOut(note.trim() ? { ...where, note: note.trim() } : where).unwrap();
       toast.success(`Checked out at ${fmtClock(t.checkOutAt)}${placeToast(t.checkOutLocation)} · ${fmtHours(t.hoursWorked)} today`);
       setNote('');
+      // What they did today: offered now, never required (the owner's choice, 2026-12-26).
+      if (t.date) {setSummaryFor(t.date);}
     } catch (e) {
       toast.error(errorText(e, 'Could not check out'));
     }
@@ -226,6 +236,31 @@ export const CheckInButton: React.FC = () => {
           </Button>
           <Button onClick={doCheckOut} isLoading={checkingOut} leftIcon={<LogOut size={15} />}>
             Check out
+          </Button>
+        </ModalFooter>
+      </Modal>
+      <Modal
+        isOpen={summaryFor !== null}
+        onClose={closeSummary}
+        closeOnOverlayClick={!summaryBusy}
+        title="What did you do today?"
+        size="md"
+      >
+        <ModalBody>
+          <p className="m-0 mb-3 text-[12.5px] text-text-700">
+            Record a voice message or write a few lines for the admin. You can also do it later from My attendance.
+          </p>
+          {summaryFor && <WorkSummaryCard today={summaryFor} onBusyChange={setSummaryBusy} />}
+          {summaryBusy && (
+            <p className="m-0 mt-2 text-[12px] text-text-500">Stop the recording and wait until it is saved.</p>
+          )}
+        </ModalBody>
+        <ModalFooter>
+          <Button variant="ghost" onClick={closeSummary} disabled={summaryBusy}>
+            Later
+          </Button>
+          <Button onClick={closeSummary} disabled={summaryBusy}>
+            Done
           </Button>
         </ModalFooter>
       </Modal>

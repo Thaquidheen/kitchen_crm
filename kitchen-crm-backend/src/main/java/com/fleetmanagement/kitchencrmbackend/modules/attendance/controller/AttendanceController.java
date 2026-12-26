@@ -147,6 +147,40 @@ public class AttendanceController {
         return respond(workSummaryService.day(date));
     }
 
+    /** The day's voice message (form: date, audio, audioSeconds); a new one replaces the old. */
+    @PostMapping("/me/work-summary/voice")
+    public ResponseEntity<ApiResponse<WorkSummaryDto>> saveMyWorkSummaryVoice(
+            @RequestParam(value = "date", required = false) String date,
+            @RequestParam(value = "audio", required = false) org.springframework.web.multipart.MultipartFile audio,
+            @RequestParam(value = "audioSeconds", required = false) Integer seconds,
+            @AuthenticationPrincipal UserPrincipal user) {
+        return respond(workSummaryService.saveVoice(user, date, audio, seconds));
+    }
+
+    @DeleteMapping("/me/work-summary/voice")
+    public ResponseEntity<ApiResponse<WorkSummaryDto>> deleteMyWorkSummaryVoice(@RequestParam(required = false) String date,
+                                                                                @AuthenticationPrincipal UserPrincipal user) {
+        return respond(workSummaryService.deleteVoice(user, date));
+    }
+
+    /**
+     * A voice message to play: the person who recorded it, or whoever may see everyone's attendance.
+     * Anyone else is told there is none.
+     */
+    @GetMapping("/work-summaries/voice/{id}")
+    public ResponseEntity<?> workSummaryVoice(@PathVariable Long id, @AuthenticationPrincipal UserPrincipal user) {
+        var voice = workSummaryService.voice(user, id);
+        if (voice == null) {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND)
+                    .body(ApiResponse.error(com.fleetmanagement.kitchencrmbackend.modules.attendance.rules.WorkSummaryRules.VOICE_NOT_FOUND));
+        }
+        return ResponseEntity.ok()
+                .contentType(MediaType.parseMediaType(voice.getContentType()))
+                .cacheControl(CacheControl.noStore())
+                .header("X-Content-Type-Options", "nosniff")
+                .body(voice.getData());
+    }
+
     // ---- everyone (attendance.register, attendance.correct)
 
     @GetMapping("/today")

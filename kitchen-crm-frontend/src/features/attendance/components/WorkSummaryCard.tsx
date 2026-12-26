@@ -3,16 +3,72 @@
  * for today or (forgotten at night) yesterday. The server decides which days may still be
  * changed; older days are not offered here. An emptied note is removed.
  */
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import toast from 'react-hot-toast';
-import { NotebookPen } from 'lucide-react';
-import { errorText, useGetMyWorkSummaryQuery, useSaveMyWorkSummaryMutation } from '../attendanceAPI';
+import { Mic, NotebookPen, Square, Trash2 } from 'lucide-react';
+import {
+  errorText,
+  useDeleteMyWorkSummaryVoiceMutation,
+  useGetMyWorkSummaryQuery,
+  useGetWorkSummaryVoiceQuery,
+  useSaveMyWorkSummaryMutation,
+  useSaveMyWorkSummaryVoiceMutation,
+} from '../attendanceAPI';
+import { useVoiceRecorder } from '@/features/tickets/media';
+import { clock, VOICE_MAX_SECONDS } from '@/features/tickets/ticketRules';
 import { addDays, cleanSummary, summaryDayLabel, summaryLength, summarySavedText } from '../attendanceRules';
 import { Panel } from './MonthSwitcher';
 
 const DEFAULT_MAX = 2000;
 
-export function WorkSummaryCard({ today }: { today: string }) {
+/**
+ * A saved voice message, played from a blob address made from the fetched file (Safari on an
+ * iPhone does not play long data: addresses reliably). Freed when it leaves the screen.
+ */
+export function SummaryVoicePlayer({ id, seconds }: { id: number; seconds?: number | null }) {
+  const { data, isError } = useGetWorkSummaryVoiceQuery(id);
+  const [url, setUrl] = useState<string | null>(null);
+  useEffect(() => {
+    if (!data) {return undefined;}
+    let made: string | null = null;
+    let alive = true;
+    void fetch(data)
+      .then((r) => r.blob())
+      .then((b) => {
+        if (!alive) {return;}
+        made = URL.createObjectURL(b);
+        setUrl(made);
+      })
+      .catch(() => {
+        if (alive) {setUrl(data);}
+      });
+    return () => {
+      alive = false;
+      if (made) {URL.revokeObjectURL(made);}
+    };
+  }, [data]);
+  return (
+    <span className="inline-flex items-center gap-2 min-w-0 max-w-full">
+      {url ? (
+        <audio controls src={url} preload="metadata" className="h-[34px] min-w-0 w-[240px] max-w-full" />
+      ) : (
+        <span className="text-[12px] text-text-500">{isError ? 'Voice message not available' : 'Loading voice message…'}</span>
+      )}
+      {seconds !== null && seconds !== undefined && (
+        <span className="text-[11.5px] text-text-500 tabular-nums shrink-0">{clock(seconds)}</span>
+      )}
+    </span>
+  );
+}
+
+export function WorkSummaryCard({
+  today,
+  onBusyChange,
+}: {
+  today: string;
+  /** Told when a voice message is being recorded or saved: a window holding the card stays open then. */
+  onBusyChange?: (busy: boolean) => void;
+}) {
   const yesterday = addDays(today, -1);
   const [day, setDay] = useState(today);
   // Past midnight the server's today moves on: start again from the new today.
@@ -36,6 +92,48 @@ export function WorkSummaryCard({ today }: { today: string }) {
   const dirty = !!loaded && cleanSummary(text) !== saved;
   const savedAt = summarySavedText(day, loaded?.updatedAt);
 
+  // The voice message: recorded here, saved as soon as the recording stops (for the day shown then).
+  const voice = useVoiceRecorder();
+  const [saveVoice, { isLoading: savingVoice }] = useSaveMyWorkSummaryVoiceMutation();
+  const [deleteVoice, { isLoading: removingVoice }] = useDeleteMyWorkSummaryVoiceMutation();
+  const recordedFor = useRef(day);
+  const uploadVoice = async () => {
+    const v = voice.voice;
+    if (!v) {return;}
+    try {
+      await saveVoice({ date: recordedFor.current, audio: v.blob, seconds: v.seconds }).unwrap();
+      voice.clear();
+      toast.success('Voice message saved');
+    } catch (e) {
+      toast.error(errorText(e, 'Could not save the voice message'));
+    }
+  };
+  const recorded = voice.voice;
+  useEffect(() => {
+    if (recorded) {void uploadVoice();}
+    // Only when a new recording is ready.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [recorded]);
+  const startVoice = () => {
+    // A recording that could not be saved is replaced by the new one.
+    voice.clear();
+    recordedFor.current = day;
+    void voice.start();
+  };
+  // Recording or saving: the day stays as it is, and a window holding the card does not close.
+  const voiceBusy = voice.recording || voice.starting || savingVoice || !!recorded;
+  useEffect(() => {
+    onBusyChange?.(voiceBusy);
+  }, [voiceBusy, onBusyChange]);
+  const onRemoveVoice = async () => {
+    try {
+      await deleteVoice(day).unwrap();
+      toast.success('Voice message removed');
+    } catch (e) {
+      toast.error(errorText(e, 'Could not remove the voice message'));
+    }
+  };
+
   const onSave = async () => {
     if (!dirty || tooLong || saving) {return;}
     try {
@@ -58,6 +156,7 @@ export function WorkSummaryCard({ today }: { today: string }) {
         key={value}
         type="button"
         onClick={() => setDay(value)}
+        disabled={voiceBusy && value !== day}
         aria-pressed={active}
         className="h-[30px] px-3 rounded-[9px] text-[12.5px] font-medium transition-colors border"
         style={
@@ -119,7 +218,7 @@ export function WorkSummaryCard({ today }: { today: string }) {
             ) : savedAt ? (
               `Saved ${savedAt}`
             ) : loaded ? (
-              'Not written yet'
+              loaded.voiceId ? 'Voice message only' : 'Not written yet'
             ) : (
               ''
             )}
@@ -143,6 +242,73 @@ export function WorkSummaryCard({ today }: { today: string }) {
             {saving ? 'Saving…' : 'Save'}
           </button>
         </div>
+
+        {/* Speak instead of (or as well as) typing: saved as soon as the recording stops. */}
+        {(voice.recording || (loaded && (editable || loaded.voiceId))) && (
+          <div className="pt-2.5 border-t border-background-600 space-y-2">
+            <div className="flex flex-wrap items-center gap-2">
+              {(editable || voice.recording) &&
+                (voice.recording ? (
+                  <button
+                    type="button"
+                    onClick={voice.stop}
+                    className="inline-flex items-center gap-1.5 h-[34px] px-3 rounded-[10px] border text-[12.5px] font-medium"
+                    style={{ borderColor: 'var(--color-error)', color: 'var(--color-error)' }}
+                    aria-label="Stop recording and save"
+                  >
+                    <Square size={13} fill="currentColor" />
+                    Stop and save {clock(voice.seconds)} / {clock(loaded?.maxVoiceSeconds ?? VOICE_MAX_SECONDS)}
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={startVoice}
+                    disabled={voice.starting || savingVoice}
+                    className="inline-flex items-center gap-1.5 h-[34px] px-3 rounded-[10px] border border-background-600 bg-background-800 text-[12.5px] font-medium text-text-700 hover:bg-background-700 disabled:opacity-50"
+                  >
+                    <Mic size={15} />
+                    {savingVoice
+                      ? 'Saving voice…'
+                      : voice.starting
+                        ? 'Starting…'
+                        : loaded?.voiceId
+                          ? 'Record again'
+                          : 'Record a voice message'}
+                  </button>
+                ))}
+              {recorded && !savingVoice && !voice.recording && (
+                <button
+                  type="button"
+                  onClick={() => void uploadVoice()}
+                  className="h-[34px] px-3 rounded-[10px] text-[12.5px] font-semibold text-primary-600 hover:bg-background-700"
+                >
+                  Save the recording again
+                </button>
+              )}
+            </div>
+            {voice.error && (
+              <div className="text-[12px]" style={{ color: 'var(--color-error)' }}>
+                {voice.error}
+              </div>
+            )}
+            {loaded?.voiceId && !voice.recording && (
+              <div className="flex flex-wrap items-center gap-2">
+                <SummaryVoicePlayer id={loaded.voiceId} seconds={loaded.voiceSeconds} />
+                {editable && (
+                  <button
+                    type="button"
+                    onClick={() => void onRemoveVoice()}
+                    disabled={removingVoice}
+                    className="inline-flex items-center gap-1 h-[30px] px-2 rounded-[9px] text-[12px] text-text-500 hover:text-text-900 hover:bg-background-700 disabled:opacity-50"
+                    aria-label="Remove the voice message"
+                  >
+                    <Trash2 size={13} /> Remove
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+        )}
       </div>
     </Panel>
   );

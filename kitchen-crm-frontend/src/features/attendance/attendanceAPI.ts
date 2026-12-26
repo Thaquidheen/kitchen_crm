@@ -71,6 +71,62 @@ export const attendanceAPI = api.injectEndpoints({
       },
       invalidatesTags: [DAILY_WORK],
     }),
+    /** The day's voice message; a new one replaces the old. The answer is the day's summary as saved. */
+    saveMyWorkSummaryVoice: builder.mutation<WorkSummary, { date: string; audio: Blob; seconds?: number | null }>({
+      query: ({ date, audio, seconds }) => {
+        const form = new FormData();
+        form.append('date', date);
+        const name = audio.type.includes('mp4') ? 'voice.m4a' : audio.type.includes('ogg') ? 'voice.ogg' : 'voice.webm';
+        form.append('audio', audio, name);
+        if (seconds !== null && seconds !== undefined) {form.append('audioSeconds', String(Math.round(seconds)));}
+        return {
+          url: '/attendance/me/work-summary/voice',
+          method: 'POST',
+          body: form,
+          headers: { 'X-Skip-Json-Content-Type': 'true' },
+        };
+      },
+      transformResponse: unwrap<WorkSummary>('Could not save the voice message'),
+      async onQueryStarted(_body, { dispatch, queryFulfilled }) {
+        try {
+          const { data } = await queryFulfilled;
+          dispatch(attendanceAPI.util.upsertQueryData('getMyWorkSummary', data.date, data));
+        } catch {
+          // The card shows the error.
+        }
+      },
+      invalidatesTags: [DAILY_WORK],
+    }),
+    deleteMyWorkSummaryVoice: builder.mutation<WorkSummary, string>({
+      query: (date) => ({ url: '/attendance/me/work-summary/voice', method: 'DELETE', params: { date } }),
+      transformResponse: unwrap<WorkSummary>('Could not remove the voice message'),
+      async onQueryStarted(_date, { dispatch, queryFulfilled }) {
+        try {
+          const { data } = await queryFulfilled;
+          dispatch(attendanceAPI.util.upsertQueryData('getMyWorkSummary', data.date, data));
+        } catch {
+          // The card shows the error.
+        }
+      },
+      invalidatesTags: [DAILY_WORK],
+    }),
+    /** A voice message as a data URL (it needs the sign-in, so it cannot be linked). An id is always the same recording. */
+    getWorkSummaryVoice: builder.query<string, number>({
+      query: (id) => ({
+        url: `/attendance/work-summaries/voice/${id}`,
+        responseHandler: async (response) => {
+          if (!response.ok) {return response.json().catch(() => null);}
+          const blob = await response.blob();
+          return new Promise<string>((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = () => resolve(reader.result as string);
+            reader.onerror = () => reject(reader.error);
+            reader.readAsDataURL(blob);
+          });
+        },
+      }),
+      keepUnusedDataFor: 300,
+    }),
     getDailyWork: builder.query<DailyWork, string>({
       query: (date) => ({ url: '/attendance/work-summaries', params: { date } }),
       transformResponse: unwrap<DailyWork>('Failed to load the daily work summaries'),
@@ -252,6 +308,9 @@ export const attendanceAPI = api.injectEndpoints({
 export const {
   useGetMyWorkSummaryQuery,
   useSaveMyWorkSummaryMutation,
+  useSaveMyWorkSummaryVoiceMutation,
+  useDeleteMyWorkSummaryVoiceMutation,
+  useGetWorkSummaryVoiceQuery,
   useGetDailyWorkQuery,
   useGetMyTodayQuery,
   useCheckInMutation,

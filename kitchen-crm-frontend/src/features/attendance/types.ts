@@ -378,6 +378,12 @@ export interface WorkSummary {
   /** Whether it may still be changed: today or yesterday. */
   editable: boolean;
   maxChars: number;
+  /** The day's voice message, when there is one: its id for playing it, its length, when it was saved. */
+  voiceId?: number | null;
+  voiceSeconds?: number | null;
+  voiceAt?: string | null;
+  /** The longest voice message kept, in seconds. */
+  maxVoiceSeconds?: number;
 }
 
 /** Save one's own summary of a day; an empty summary removes the note. */
@@ -398,6 +404,9 @@ export interface DailyWorkRow {
   /** null when they wrote nothing that day. */
   summary: string | null;
   updatedAt: string | null;
+  /** The day's voice message, when they recorded one. */
+  voiceId?: number | null;
+  voiceSeconds?: number | null;
 }
 
 /** Everyone's summary for one day (GET /attendance/work-summaries): writers first, then the rest. */

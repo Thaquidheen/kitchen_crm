@@ -239,6 +239,10 @@ public class PermissionInterceptor implements HandlerInterceptor {
             new Rule(READ, "/api/v1/attendance/me/work-summary", Permission.ATTENDANCE_MARK),
             new Rule(Set.of("PUT"), "/api/v1/attendance/me/work-summary", Permission.ATTENDANCE_MARK),
             new Rule(READ, "/api/v1/attendance/work-summaries", Permission.ATTENDANCE_REGISTER),
+            // the voice message (V176): one's own with check-in; playing it is checked in the service
+            // (the person who recorded it, or "See everyone's attendance").
+            new Rule(Set.of("POST", "DELETE"), "/api/v1/attendance/me/work-summary/voice", Permission.ATTENDANCE_MARK),
+            new Rule(READ, "/api/v1/attendance/work-summaries/voice/*", null),
             new Rule(READ, "/api/v1/attendance/today", Permission.ATTENDANCE_REGISTER),
             new Rule(READ, "/api/v1/attendance/register", Permission.ATTENDANCE_REGISTER),
             new Rule(READ, "/api/v1/attendance/register/export", Permission.ATTENDANCE_REGISTER),
