@@ -156,14 +156,16 @@ public class WorkSummaryService {
         return ApiResponse.success(dto);
     }
 
+    /**
+     * A new recording is a new row with a new id (the old one is removed first): screens keep a
+     * recording by its id, so the same id must always mean the same recording.
+     */
     private void writeVoice(Long userId, LocalDate day, String type, byte[] data, Integer seconds, LocalDateTime now) {
-        AttendanceWorkSummaryVoice row = voiceRepository.findByUserIdAndWorkDate(userId, day).orElse(null);
-        if (row == null) {
-            row = new AttendanceWorkSummaryVoice();
-            row.setUserId(userId);
-            row.setWorkDate(day);
-            row.setCreatedAt(now);
-        }
+        voiceRepository.deleteDay(userId, day);
+        AttendanceWorkSummaryVoice row = new AttendanceWorkSummaryVoice();
+        row.setUserId(userId);
+        row.setWorkDate(day);
+        row.setCreatedAt(now);
         row.setContentType(type);
         row.setSizeBytes(data.length);
         row.setSeconds(seconds);
@@ -179,8 +181,7 @@ public class WorkSummaryService {
         if (w.error() != null) {
             return ApiResponse.error(w.error());
         }
-        voiceRepository.findByUserIdAndWorkDate(w.person().id(), w.day()).ifPresent(voiceRepository::delete);
-        voiceRepository.flush();
+        voiceRepository.deleteDay(w.person().id(), w.day());
         WorkSummaryDto dto = base(w.day(), w.today());
         fill(dto, w.person().id(), w.day());
         return ApiResponse.success(dto);

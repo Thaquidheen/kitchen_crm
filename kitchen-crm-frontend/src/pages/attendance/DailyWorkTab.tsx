@@ -4,7 +4,8 @@
  * first. Today's page is re-read every two minutes so notes appear as staff save them.
  */
 import { useEffect, useState } from 'react';
-import { ChevronLeft, ChevronRight, Clock } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Clock, Mic } from 'lucide-react';
+import { clock } from '@/features/tickets/ticketRules';
 import { useGetDailyWorkQuery, useServerToday } from '@/features/attendance/attendanceAPI';
 import { addDays, fmtDate, fmtSpan, summaryDayLabel, summarySavedText } from '@/features/attendance/attendanceRules';
 import type { DailyWorkRow } from '@/features/attendance/types';
@@ -17,6 +18,24 @@ type Show = 'all' | 'written' | 'missing';
 const latest = (a?: string | null, b?: string | null) => (a && b ? (a > b ? a : b) : a || b || undefined);
 
 const initialOf = (name?: string | null) => (name ?? '').trim().charAt(0).toUpperCase() || '?';
+
+/** A voice message is fetched only when the admin taps Play: a day can hold many of them. */
+function VoiceOnTap({ id, seconds }: { id: number; seconds?: number | null }) {
+  const [open, setOpen] = useState(false);
+  if (open) {
+    return <SummaryVoicePlayer id={id} seconds={seconds} />;
+  }
+  return (
+    <button
+      type="button"
+      onClick={() => setOpen(true)}
+      className="inline-flex items-center gap-1.5 h-[32px] px-3 rounded-[10px] border border-background-600 bg-background-900 text-[12.5px] font-medium text-text-900 hover:bg-background-700"
+    >
+      <Mic size={14} />
+      Play voice message{seconds !== null && seconds !== undefined ? ` · ${clock(seconds)}` : ''}
+    </button>
+  );
+}
 
 const navBtn =
   'w-[36px] h-[36px] rounded-[10px] border border-background-600 flex items-center justify-center text-text-700 hover:bg-background-700 transition-colors disabled:opacity-40 disabled:hover:bg-transparent';
@@ -194,7 +213,7 @@ function SummaryCard({ row, day }: { row: DailyWorkRow; day: string }) {
           )}
           {row.voiceId && (
             <div className="mt-2.5">
-              <SummaryVoicePlayer id={row.voiceId} seconds={row.voiceSeconds} />
+              <VoiceOnTap id={row.voiceId} seconds={row.voiceSeconds} />
             </div>
           )}
           {savedAt && <div className="mt-2 text-[11px] text-text-500">Saved {savedAt}</div>}

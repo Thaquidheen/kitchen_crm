@@ -61,7 +61,14 @@ export function SummaryVoicePlayer({ id, seconds }: { id: number; seconds?: numb
   );
 }
 
-export function WorkSummaryCard({ today }: { today: string }) {
+export function WorkSummaryCard({
+  today,
+  onBusyChange,
+}: {
+  today: string;
+  /** Told when a voice message is being recorded or saved: a window holding the card stays open then. */
+  onBusyChange?: (busy: boolean) => void;
+}) {
   const yesterday = addDays(today, -1);
   const [day, setDay] = useState(today);
   // Past midnight the server's today moves on: start again from the new today.
@@ -108,9 +115,16 @@ export function WorkSummaryCard({ today }: { today: string }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [recorded]);
   const startVoice = () => {
+    // A recording that could not be saved is replaced by the new one.
+    voice.clear();
     recordedFor.current = day;
     void voice.start();
   };
+  // Recording or saving: the day stays as it is, and a window holding the card does not close.
+  const voiceBusy = voice.recording || voice.starting || savingVoice || !!recorded;
+  useEffect(() => {
+    onBusyChange?.(voiceBusy);
+  }, [voiceBusy, onBusyChange]);
   const onRemoveVoice = async () => {
     try {
       await deleteVoice(day).unwrap();
@@ -142,6 +156,7 @@ export function WorkSummaryCard({ today }: { today: string }) {
         key={value}
         type="button"
         onClick={() => setDay(value)}
+        disabled={voiceBusy && value !== day}
         aria-pressed={active}
         className="h-[30px] px-3 rounded-[9px] text-[12.5px] font-medium transition-colors border"
         style={
@@ -229,10 +244,10 @@ export function WorkSummaryCard({ today }: { today: string }) {
         </div>
 
         {/* Speak instead of (or as well as) typing: saved as soon as the recording stops. */}
-        {loaded && (editable || loaded.voiceId) && (
+        {(voice.recording || (loaded && (editable || loaded.voiceId))) && (
           <div className="pt-2.5 border-t border-background-600 space-y-2">
             <div className="flex flex-wrap items-center gap-2">
-              {editable &&
+              {(editable || voice.recording) &&
                 (voice.recording ? (
                   <button
                     type="button"
@@ -242,7 +257,7 @@ export function WorkSummaryCard({ today }: { today: string }) {
                     aria-label="Stop recording and save"
                   >
                     <Square size={13} fill="currentColor" />
-                    Stop and save {clock(voice.seconds)} / {clock(loaded.maxVoiceSeconds ?? VOICE_MAX_SECONDS)}
+                    Stop and save {clock(voice.seconds)} / {clock(loaded?.maxVoiceSeconds ?? VOICE_MAX_SECONDS)}
                   </button>
                 ) : (
                   <button
@@ -256,12 +271,12 @@ export function WorkSummaryCard({ today }: { today: string }) {
                       ? 'Saving voice…'
                       : voice.starting
                         ? 'Starting…'
-                        : loaded.voiceId
+                        : loaded?.voiceId
                           ? 'Record again'
                           : 'Record a voice message'}
                   </button>
                 ))}
-              {recorded && !savingVoice && (
+              {recorded && !savingVoice && !voice.recording && (
                 <button
                   type="button"
                   onClick={() => void uploadVoice()}
@@ -276,7 +291,7 @@ export function WorkSummaryCard({ today }: { today: string }) {
                 {voice.error}
               </div>
             )}
-            {loaded.voiceId && !voice.recording && (
+            {loaded?.voiceId && !voice.recording && (
               <div className="flex flex-wrap items-center gap-2">
                 <SummaryVoicePlayer id={loaded.voiceId} seconds={loaded.voiceSeconds} />
                 {editable && (

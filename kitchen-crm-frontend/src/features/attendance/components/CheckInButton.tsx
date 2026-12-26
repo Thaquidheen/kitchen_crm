@@ -48,6 +48,11 @@ export const CheckInButton: React.FC = () => {
   const [confirmOpen, setConfirmOpen] = useState(false);
   /** Checked out: the day's work summary is offered (optional), with a voice button. */
   const [summaryFor, setSummaryFor] = useState<string | null>(null);
+  /** A voice message is being recorded or saved in it: the window stays open until that is done. */
+  const [summaryBusy, setSummaryBusy] = useState(false);
+  const closeSummary = () => {
+    if (!summaryBusy) {setSummaryFor(null);}
+  };
   const [note, setNote] = useState('');
   /** The photo is being taken, for a check-in or a check-out. */
   const [camera, setCamera] = useState<'in' | 'out' | null>(null);
@@ -234,18 +239,29 @@ export const CheckInButton: React.FC = () => {
           </Button>
         </ModalFooter>
       </Modal>
-      <Modal isOpen={summaryFor !== null} onClose={() => setSummaryFor(null)} title="What did you do today?" size="md">
+      <Modal
+        isOpen={summaryFor !== null}
+        onClose={closeSummary}
+        closeOnOverlayClick={!summaryBusy}
+        title="What did you do today?"
+        size="md"
+      >
         <ModalBody>
           <p className="m-0 mb-3 text-[12.5px] text-text-700">
             Record a voice message or write a few lines for the admin. You can also do it later from My attendance.
           </p>
-          {summaryFor && <WorkSummaryCard today={summaryFor} />}
+          {summaryFor && <WorkSummaryCard today={summaryFor} onBusyChange={setSummaryBusy} />}
+          {summaryBusy && (
+            <p className="m-0 mt-2 text-[12px] text-text-500">Stop the recording and wait until it is saved.</p>
+          )}
         </ModalBody>
         <ModalFooter>
-          <Button variant="ghost" onClick={() => setSummaryFor(null)}>
+          <Button variant="ghost" onClick={closeSummary} disabled={summaryBusy}>
             Later
           </Button>
-          <Button onClick={() => setSummaryFor(null)}>Done</Button>
+          <Button onClick={closeSummary} disabled={summaryBusy}>
+            Done
+          </Button>
         </ModalFooter>
       </Modal>
       {camera && <PhotoCapture action={camera} onDone={photoDone} onClose={() => setCamera(null)} />}
