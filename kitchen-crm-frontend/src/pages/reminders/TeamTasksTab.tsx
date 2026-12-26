@@ -129,6 +129,12 @@ export const TeamTasksTab: React.FC = () => {
       }
       return next;
     });
+  // A filter change closes open threads: a thread hidden by the filter would keep its task pinned
+  // out of "New replies" and never mark a new reply read.
+  const closeAllThreads = () => {
+    setOpenThreads((prev) => (prev.size ? new Set() : prev));
+    setPinned((prev) => (prev.size ? new Map() : prev));
+  };
   const toggleThread = (id: number) => {
     const opening = !openThreads.has(id);
     const task = tasks.find((t) => t.id === id);
@@ -152,8 +158,11 @@ export const TeamTasksTab: React.FC = () => {
     linkedDone.current = marker;
     setStatus('');
     setStaffFilter('');
-    setIn(setOpenThreads, linkedTask, true);
-    pin(linkedTask, naturalGroup(task, localToday()));
+    // An already open thread keeps its place (and whatever is being typed in it).
+    if (!openThreads.has(linkedTask)) {
+      setIn(setOpenThreads, linkedTask, true);
+      pin(linkedTask, naturalGroup(task, localToday()));
+    }
     requestAnimationFrame(() =>
       document.getElementById(`team-task-${linkedTask}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' })
     );
@@ -298,6 +307,7 @@ export const TeamTasksTab: React.FC = () => {
           notes: eNotes.trim() || undefined,
         },
       }).unwrap();
+      pin(editing.id, null);
       toast.success('Task updated');
       setEditing(null);
     } catch (e: any) {
@@ -308,6 +318,7 @@ export const TeamTasksTab: React.FC = () => {
   const doReopen = async (t: EmployeeTask) => {
     try {
       await reopenTask(t.id).unwrap();
+      pin(t.id, null); // the admin's own change: the row may move to its new group
       toast.success(`Reopened — it is back on ${t.assignedToUserName}'s list`);
     } catch (e: any) {
       toast.error(e?.message || e?.data?.message || 'Failed to reopen task');
@@ -317,6 +328,7 @@ export const TeamTasksTab: React.FC = () => {
   const doClose = async (t: EmployeeTask) => {
     try {
       await closeTask(t.id).unwrap();
+      pin(t.id, null);
       toast.success('Marked done');
     } catch (e: any) {
       toast.error(e?.message || e?.data?.message || 'Failed to mark done');
@@ -352,6 +364,7 @@ export const TeamTasksTab: React.FC = () => {
   const doSeenAll = async () => {
     try {
       const n = await seenAll().unwrap();
+      setPinned((prev) => (prev.size ? new Map() : prev));
       toast.success(`${n} completion${n === 1 ? '' : 's'} marked as seen`);
     } catch (e: any) {
       toast.error(e?.message || e?.data?.message || 'Failed to update tasks');
@@ -509,9 +522,20 @@ export const TeamTasksTab: React.FC = () => {
               { key: 'DONE', label: 'Done', st: 'draft', count: counts.done },
             ]}
             value={status}
-            onChange={(k) => setStatus(k as StatusKey)}
+            onChange={(k) => {
+              closeAllThreads();
+              setStatus(k as StatusKey);
+            }}
           />
-          {staffChips.length > 2 && <FilterChips dense items={staffChips} value={staffFilter} onChange={setStaffFilter} />}
+          {staffChips.length > 2 && <FilterChips
+              dense
+              items={staffChips}
+              value={staffFilter}
+              onChange={(k) => {
+                closeAllThreads();
+                setStaffFilter(k);
+              }}
+            />}
         </div>
       )}
 
