@@ -28,11 +28,13 @@ import {
   useMarkTaskIncompleteMutation,
   useMarkCompletionSeenMutation,
   useMarkAllCompletionsSeenMutation,
+  useMarkTaskRepliesSeenMutation,
 } from '@/features/task-management/taskAPI';
 import type { EmployeeTask } from '@/features/task-management/types';
 import { usePriorityStyle, PRIORITY_LABEL } from '@/features/task-management/usePriorityStyle';
 import { fmtReminderDateTime } from '@/utils/reminderFormat';
 import { daysFromToday, dueCaption, localToday } from './taskDates';
+import { groupOf, naturalGroup, offersSeen, seenSteps, type GroupKey } from './teamTaskSeen';
 import {
   TaskReplyThread,
   latestReplyFromOtherSide,
@@ -70,6 +72,9 @@ export const TeamTasksTab: React.FC = () => {
   const [reopenTask] = useMarkTaskIncompleteMutation();
   const [seenOne] = useMarkCompletionSeenMutation();
   const [seenAll] = useMarkAllCompletionsSeenMutation();
+  const [repliesSeen] = useMarkTaskRepliesSeenMutation();
+  // Rows whose "Seen" is on its way, so a second tap does nothing.
+  const [seenBusy, setSeenBusy] = useState<Set<number>>(new Set());
   const pstyle = usePriorityStyle();
 
   // Composer
@@ -94,26 +99,75 @@ export const TeamTasksTab: React.FC = () => {
 
   // Reply threads open under their task
   const [openThreads, setOpenThreads] = useState<Set<number>>(new Set());
-  const toggleThread = (id: number) =>
-    setOpenThreads((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
+  // An open thread stays in the group it was opened in (see groupOf): opening it marks its
+  // replies read and a reply can come in while it is open, and either used to move the task —
+  // and the thread being read or answered — to another group.
+  const [pinned, setPinned] = useState<Map<number, GroupKey>>(new Map());
+  const pin = (id: number, group: GroupKey | null) =>
+    setPinned((prev) => {
+      if (group === null ? !prev.has(id) : prev.get(id) === group) {
+        return prev;
+      }
+      const next = new Map(prev);
+      if (group === null) {
+        next.delete(id);
+      } else {
+        next.set(id, group);
+      }
       return next;
     });
+  const setIn = (setter: React.Dispatch<React.SetStateAction<Set<number>>>, id: number, on: boolean) =>
+    setter((prev) => {
+      if (prev.has(id) === on) {
+        return prev;
+      }
+      const next = new Set(prev);
+      if (on) {
+        next.add(id);
+      } else {
+        next.delete(id);
+      }
+      return next;
+    });
+  // A filter change closes open threads: a thread hidden by the filter would keep its task pinned
+  // out of "New replies" and never mark a new reply read.
+  const closeAllThreads = () => {
+    setOpenThreads((prev) => (prev.size ? new Set() : prev));
+    setPinned((prev) => (prev.size ? new Map() : prev));
+  };
+  const toggleThread = (id: number) => {
+    const opening = !openThreads.has(id);
+    const task = tasks.find((t) => t.id === id);
+    setIn(setOpenThreads, id, opening);
+    pin(id, opening && task ? naturalGroup(task, localToday()) : null);
+  };
 
-  // Deep link from the bell (?task=ID): open that task's thread and bring it into view, once.
+  // Deep link from the bell (?task=ID&n=…): open that task's thread and bring it into view. The
+  // bell adds n each time, so the same task can be opened again; the filters are cleared so the
+  // task is not hidden by them (its thread would then never be read).
   const [searchParams] = useSearchParams();
   const linkedTask = Number(searchParams.get('task') ?? 0);
-  const linkedDone = useRef(0);
+  const linkNonce = searchParams.get('n') ?? '';
+  const linkedDone = useRef('');
   useEffect(() => {
-    if (!linkedTask || linkedDone.current === linkedTask || !tasks.some((t) => t.id === linkedTask)) return;
-    linkedDone.current = linkedTask;
-    setOpenThreads((prev) => new Set(prev).add(linkedTask));
+    const marker = `${linkedTask}:${linkNonce}`;
+    const task = tasks.find((t) => t.id === linkedTask);
+    if (!linkedTask || linkedDone.current === marker || !task) {
+      return;
+    }
+    linkedDone.current = marker;
+    setStatus('');
+    setStaffFilter('');
+    // An already open thread keeps its place (and whatever is being typed in it).
+    if (!openThreads.has(linkedTask)) {
+      setIn(setOpenThreads, linkedTask, true);
+      pin(linkedTask, naturalGroup(task, localToday()));
+    }
     requestAnimationFrame(() =>
       document.getElementById(`team-task-${linkedTask}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' })
     );
-  }, [linkedTask, tasks]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- runs once per link; setters are stable
+  }, [linkedTask, linkNonce, tasks]);
 
   const activeStaff = staff.filter((s) => s.active !== false);
   const togglePick = (id: number) =>
@@ -162,45 +216,48 @@ export const TeamTasksTab: React.FC = () => {
     [tasks, staffFilter]
   );
 
-  const counts = useMemo(
-    () => ({
-      replies: filtered.filter((t) => unreadRepliesFor(t, 'assigner') > 0).length,
-      review: filtered.filter((t) => t.completed && !t.completionSeenAt).length,
-      overdue: filtered.filter((t) => !t.completed && t.taskDate < today).length,
-      open: filtered.filter((t) => !t.completed).length,
-      done: filtered.filter((t) => t.completed).length,
-    }),
-    [filtered, today]
-  );
-
-  const groups: Group[] = useMemo(() => {
+  // Every task in exactly one group; the chips count what the groups show.
+  const placed = useMemo(() => {
     const byDate = (a: EmployeeTask, b: EmployeeTask) => a.taskDate.localeCompare(b.taskDate);
     const byDoneDesc = (a: EmployeeTask, b: EmployeeTask) => (b.completedAt ?? '').localeCompare(a.completedAt ?? '');
-    // A task with unread replies is listed once, under "New replies"; once read it drops back into
-    // its normal group — nothing is shown twice.
-    const hasNew = (t: EmployeeTask) => unreadRepliesFor(t, 'assigner') > 0;
-    const replied = filtered.filter(hasNew).sort((a, b) => (b.lastReplyAt ?? '').localeCompare(a.lastReplyAt ?? ''));
-    const rest = filtered.filter((t) => !hasNew(t));
-    const open = rest.filter((t) => !t.completed);
+    const b: Record<GroupKey, EmployeeTask[]> = { replies: [], review: [], overdue: [], today: [], upcoming: [], done: [] };
+    filtered.forEach((t) => b[groupOf(t, today, pinned, openThreads)].push(t));
+    b.replies.sort((x, y) => (y.lastReplyAt ?? '').localeCompare(x.lastReplyAt ?? ''));
+    b.review.sort(byDoneDesc);
+    b.done.sort(byDoneDesc);
+    b.overdue.sort(byDate);
+    b.upcoming.sort(byDate);
+    return b;
+  }, [filtered, today, pinned, openThreads]);
+
+  const counts = {
+    replies: placed.replies.length,
+    review: placed.review.length,
+    overdue: placed.overdue.length,
+    open: placed.overdue.length + placed.today.length + placed.upcoming.length,
+    done: placed.review.length + placed.done.length,
+  };
+
+  const groups: Group[] = useMemo(() => {
     const all: Group[] = [
       {
         key: 'replies',
         label: 'New replies from staff',
         st: 'potential',
-        items: replied,
-        hint: 'open the thread to read and answer',
+        items: placed.replies,
+        hint: 'open the thread to read and answer, or tap Seen',
       },
       {
         key: 'review',
         label: 'Completed — awaiting your review',
         st: 'confirmed',
-        items: rest.filter((t) => t.completed && !t.completionSeenAt).sort(byDoneDesc),
+        items: placed.review,
         hint: 'mark seen to clear them from your bell',
       },
-      { key: 'overdue', label: 'Overdue', st: 'lost', items: open.filter((t) => t.taskDate < today).sort(byDate) },
-      { key: 'today', label: 'Due today', st: 'potential', items: open.filter((t) => t.taskDate === today) },
-      { key: 'upcoming', label: 'Upcoming', st: 'lead', items: open.filter((t) => t.taskDate > today).sort(byDate) },
-      { key: 'done', label: 'Completed', st: 'draft', items: rest.filter((t) => t.completed && !!t.completionSeenAt).sort(byDoneDesc) },
+      { key: 'overdue', label: 'Overdue', st: 'lost', items: placed.overdue },
+      { key: 'today', label: 'Due today', st: 'potential', items: placed.today },
+      { key: 'upcoming', label: 'Upcoming', st: 'lead', items: placed.upcoming },
+      { key: 'done', label: 'Completed', st: 'draft', items: placed.done },
     ];
     if (status === 'REPLIES') return all.filter((g) => g.key === 'replies');
     if (status === 'REVIEW') return all.filter((g) => g.key === 'review');
@@ -208,7 +265,7 @@ export const TeamTasksTab: React.FC = () => {
     if (status === 'OPEN') return all.filter((g) => g.key === 'overdue' || g.key === 'today' || g.key === 'upcoming');
     if (status === 'DONE') return all.filter((g) => g.key === 'review' || g.key === 'done');
     return all;
-  }, [filtered, status, today]);
+  }, [placed, status]);
 
   const staffChips = useMemo(() => {
     const names = new Map<number, string>();
@@ -250,6 +307,7 @@ export const TeamTasksTab: React.FC = () => {
           notes: eNotes.trim() || undefined,
         },
       }).unwrap();
+      pin(editing.id, null);
       toast.success('Task updated');
       setEditing(null);
     } catch (e: any) {
@@ -260,6 +318,7 @@ export const TeamTasksTab: React.FC = () => {
   const doReopen = async (t: EmployeeTask) => {
     try {
       await reopenTask(t.id).unwrap();
+      pin(t.id, null); // the admin's own change: the row may move to its new group
       toast.success(`Reopened — it is back on ${t.assignedToUserName}'s list`);
     } catch (e: any) {
       toast.error(e?.message || e?.data?.message || 'Failed to reopen task');
@@ -269,23 +328,43 @@ export const TeamTasksTab: React.FC = () => {
   const doClose = async (t: EmployeeTask) => {
     try {
       await closeTask(t.id).unwrap();
+      pin(t.id, null);
       toast.success('Marked done');
     } catch (e: any) {
       toast.error(e?.message || e?.data?.message || 'Failed to mark done');
     }
   };
 
+  // "Seen" clears what is waiting on the row: the completion, and any new staff reply with it —
+  // before, a completed task with a new reply stayed under "New replies" after "Seen".
   const doSeen = async (t: EmployeeTask) => {
+    if (seenBusy.has(t.id)) {
+      return;
+    }
+    setIn(setSeenBusy, t.id, true);
+    const steps = seenSteps(t);
     try {
-      await seenOne(t.id).unwrap();
+      if (steps.completion) {
+        await seenOne(t.id).unwrap();
+      }
+      if (steps.replies) {
+        await repliesSeen(t.id).unwrap();
+      }
+      // Done with it: close the thread and let the task go to its own group.
+      setIn(setOpenThreads, t.id, false);
+      pin(t.id, null);
+      toast.success(t.completed ? 'Marked as seen — moved to Completed' : 'Marked as seen');
     } catch (e: any) {
       toast.error(e?.message || e?.data?.message || 'Failed to update task');
+    } finally {
+      setIn(setSeenBusy, t.id, false);
     }
   };
 
   const doSeenAll = async () => {
     try {
       const n = await seenAll().unwrap();
+      setPinned((prev) => (prev.size ? new Map() : prev));
       toast.success(`${n} completion${n === 1 ? '' : 's'} marked as seen`);
     } catch (e: any) {
       toast.error(e?.message || e?.data?.message || 'Failed to update tasks');
@@ -443,9 +522,20 @@ export const TeamTasksTab: React.FC = () => {
               { key: 'DONE', label: 'Done', st: 'draft', count: counts.done },
             ]}
             value={status}
-            onChange={(k) => setStatus(k as StatusKey)}
+            onChange={(k) => {
+              closeAllThreads();
+              setStatus(k as StatusKey);
+            }}
           />
-          {staffChips.length > 2 && <FilterChips dense items={staffChips} value={staffFilter} onChange={setStaffFilter} />}
+          {staffChips.length > 2 && <FilterChips
+              dense
+              items={staffChips}
+              value={staffFilter}
+              onChange={(k) => {
+                closeAllThreads();
+                setStaffFilter(k);
+              }}
+            />}
         </div>
       )}
 
@@ -458,6 +548,10 @@ export const TeamTasksTab: React.FC = () => {
         <div className="bg-background-800 border border-background-600 rounded-[14px] px-4 py-12 text-center">
           <CalendarDays className="w-8 h-8 mx-auto mb-2 text-text-500" />
           <p className="m-0 text-[13px] text-text-600">Nothing assigned yet — give someone their first task above.</p>
+        </div>
+      ) : groups.every((g) => g.items.length === 0) ? (
+        <div className="bg-background-800 border border-background-600 rounded-[14px] px-4 py-10 text-center">
+          <p className="m-0 text-[13px] text-text-600">Nothing here for this filter.</p>
         </div>
       ) : (
         groups.map((g) => {
@@ -565,11 +659,12 @@ export const TeamTasksTab: React.FC = () => {
                       <MessageCircle size={13} />
                       {unread > 0 ? `${unread} new` : t.replyCount ? `${t.replyCount}` : 'Reply'}
                     </button>
-                    {t.completed && !t.completionSeenAt && (
+                    {(offersSeen(t) || (threadOpen && pinned.get(t.id) === 'replies')) && (
                       <button
                         onClick={() => doSeen(t)}
-                        title="Mark as seen"
-                        className="inline-flex items-center gap-1 h-7 px-2.5 rounded-lg text-[12px] font-medium transition-colors"
+                        disabled={seenBusy.has(t.id)}
+                        title={t.completed && !t.completionSeenAt ? 'Mark as seen' : 'Done with the reply — close it'}
+                        className="inline-flex items-center gap-1 h-7 px-2.5 rounded-lg text-[12px] font-medium transition-colors disabled:opacity-60"
                         style={{ background: 'var(--st-confirmed-bg)', color: 'var(--st-confirmed-fg)' }}
                       >
                         <Eye size={13} /> Seen
