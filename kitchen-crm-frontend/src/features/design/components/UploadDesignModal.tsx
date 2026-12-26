@@ -11,7 +11,8 @@ import { useUploadCustomerDesignMutation } from '../designAPI';
 import { DESIGN_ACCEPT, DESIGN_KINDS_TEXT, addPickedFiles, isDesignFileName, uploadSizeProblem } from '../designFiles';
 import { isApprovedDesign, isOpenDesign, versionLabel } from '../designUi';
 import { DesignFilesBox } from './DesignFilesBox';
-import type { DesignJob } from '../types';
+import type { DesignJob, DesignProjectType } from '../types';
+import { designTypeLabel } from '../designTypes';
 
 export interface UploadDesignTarget {
   customerId: number;
@@ -20,6 +21,10 @@ export interface UploadDesignTarget {
   customerStatus?: string | null;
   /** The customer's design as it is now, when they have one. */
   design?: Pick<DesignJob, 'status' | 'version' | 'designerName'> | null;
+  /** Which design: KITCHEN or WARDROBE (needed for a customer with both). */
+  projectType?: DesignProjectType | null;
+  /** How many designs the customer has (2 = kitchen and wardrobe): the title then names which one. */
+  designCount?: number | null;
 }
 
 interface Props {
@@ -38,7 +43,7 @@ export const UploadDesignModal: React.FC<Props> = ({ target, onClose }) => {
   // Start empty each time the window opens (or the customer changes). Not on `target` itself: two
   // of the callers build it anew on every render, and the page behind refreshes in the background
   // and whenever the window gets focus back — which is exactly when a file picker closes.
-  const openFor = target?.customerId ?? null;
+  const openFor = target ? `${target.customerId}:${target.projectType ?? ''}` : null;
   useEffect(() => {
     if (openFor !== null) {
       setFiles([]);
@@ -66,7 +71,12 @@ export const UploadDesignModal: React.FC<Props> = ({ target, onClose }) => {
   const submit = async () => {
     if (!target || !canSave) {return;}
     try {
-      const saved = await uploadDesign({ customerId: target.customerId, files, note: note.trim() || undefined }).unwrap();
+      const saved = await uploadDesign({
+        customerId: target.customerId,
+        projectType: target.projectType ?? undefined,
+        files,
+        note: note.trim() || undefined,
+      }).unwrap();
       // An approved design ends the Design stage for a customer who was in it.
       // A newer design from staff waits for the admin; the approved one stays in force until then.
       toast.success(
@@ -83,7 +93,18 @@ export const UploadDesignModal: React.FC<Props> = ({ target, onClose }) => {
   };
 
   return (
-    <Modal isOpen={target !== null} onClose={onClose} title={target ? `Upload design · ${target.customerName}` : 'Upload design'} size="md">
+    <Modal
+      isOpen={target !== null}
+      onClose={onClose}
+      title={
+        target
+          ? `Upload design · ${target.customerName}${
+              (target.designCount ?? 1) > 1 && target.projectType ? ` · ${designTypeLabel(target.projectType)}` : ''
+            }`
+          : 'Upload design'
+      }
+      size="md"
+    >
       <ModalBody>
         {target && (
           <div className="space-y-3.5">

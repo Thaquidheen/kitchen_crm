@@ -36,11 +36,4 @@ public interface DesignJobRepository extends JpaRepository<DesignPhase, Long> {
 
     @Query("SELECT COALESCE(MAX(d.queuePosition), 0) FROM DesignPhase d WHERE d.staffAssigned.id = :userId")
     Integer maxQueuePosition(@Param("userId") Long userId);
-
-    /** Customers in the Design stage with no live design job that has a designer. */
-    @Query("SELECT c FROM Customer c WHERE c.status = :stage AND NOT EXISTS ("
-            + "SELECT d.id FROM DesignPhase d WHERE d.customer = c AND d.staffAssigned IS NOT NULL "
-            + "AND d.designStatus <> :cancelled) ORDER BY c.id DESC")
-    List<Customer> findUnassignedDesignCustomers(@Param("stage") Customer.CustomerStatus stage,
-                                                 @Param("cancelled") DesignPhase.DesignStatus cancelled);
 }

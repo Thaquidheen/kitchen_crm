@@ -134,6 +134,12 @@ public class DesignJobController {
         return respond(service.getForCustomer(customerId));
     }
 
+    /** All of a customer's designs: one per project type (Kitchen first), each without the conversation. */
+    @GetMapping("/customer/{customerId}/designs")
+    public ResponseEntity<ApiResponse<List<DesignJobDto>>> allForCustomer(@PathVariable Long customerId) {
+        return respond(service.getAllForCustomer(customerId));
+    }
+
     /** Customers at Quotation Stage or later with their design (or none). */
     @GetMapping("/library")
     public ResponseEntity<ApiResponse<List<DesignLibraryRowDto>>> library(@AuthenticationPrincipal UserPrincipal user) {
@@ -155,14 +161,15 @@ public class DesignJobController {
             @RequestParam("file") MultipartFile[] files,
             @RequestParam(value = "note", required = false) String note,
             @RequestParam(value = "moveToQuotation", defaultValue = "false") boolean moveToQuotation,
+            @RequestParam(value = "projectType", required = false) String projectType,
             @AuthenticationPrincipal UserPrincipal user) {
         // Uploading is checked by the permission rules; moving the customer with it is a stage change.
         if (moveToQuotation && !permissionService.can(user, Permission.CUSTOMERS_CHANGE_STAGE)) {
             return ResponseEntity.status(HttpStatus.FORBIDDEN)
                     .body(ApiResponse.error(PermissionInterceptor.message(Permission.CUSTOMERS_CHANGE_STAGE)));
         }
-        return respond(service.uploadCustomerDesign(customerId, files, note, moveToQuotation, id(user), name(user),
-                ViewerScope.isSuperAdmin(user), service.isCoordinator(id(user))));
+        return respond(service.uploadCustomerDesign(customerId, projectType, files, note, moveToQuotation, id(user),
+                name(user), ViewerScope.isSuperAdmin(user), service.isCoordinator(id(user))));
     }
 
     /**
@@ -173,11 +180,12 @@ public class DesignJobController {
     public ResponseEntity<ApiResponse<DesignJobDto>> uploadCustomerPlanDocuments(
             @PathVariable Long customerId,
             @RequestParam("files") MultipartFile[] files,
+            @RequestParam(value = "projectType", required = false) String projectType,
             @AuthenticationPrincipal UserPrincipal user) {
         if (!coordinates(user)) {
             return forbidden();
         }
-        return respond(service.uploadCustomerPlanDocuments(customerId, files, id(user), name(user),
+        return respond(service.uploadCustomerPlanDocuments(customerId, projectType, files, id(user), name(user),
                 ViewerScope.isSuperAdmin(user)));
     }
 
@@ -188,6 +196,15 @@ public class DesignJobController {
     public ResponseEntity<ApiResponse<DesignJobDto>> assign(@Valid @RequestBody DesignAssignRequest body,
                                                             @AuthenticationPrincipal UserPrincipal user) {
         return respond(service.assign(body, id(user)));
+    }
+
+    /** The admin corrects which project type a design is for: {"projectType": "KITCHEN" | "WARDROBE"}. */
+    @PutMapping("/{id}/project-type")
+    @PreAuthorize("hasRole('SUPER_ADMIN')")
+    public ResponseEntity<ApiResponse<DesignJobDto>> setProjectType(@PathVariable Long id,
+                                                                    @RequestBody(required = false) Map<String, Object> body) {
+        Object type = body == null ? null : body.get("projectType");
+        return respond(service.setProjectType(id, type == null ? null : type.toString()));
     }
 
     @PutMapping("/reorder")

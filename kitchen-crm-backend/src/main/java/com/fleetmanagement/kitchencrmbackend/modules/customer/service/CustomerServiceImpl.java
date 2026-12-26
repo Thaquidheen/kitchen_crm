@@ -269,6 +269,17 @@ public class CustomerServiceImpl implements CustomerService {
                                                     String reason, Long designerId, java.time.LocalDate designDueDate,
                                                     String designPriority, Long changedByUserId, boolean changedByAdmin,
                                                     Long approveQuotationId) {
+        return updateCustomerStatus(id, newStatus, changedBy, reason, designerId, designDueDate, designPriority,
+                null, null, null, changedByUserId, changedByAdmin, approveQuotationId);
+    }
+
+    @Override
+    public ApiResponse<String> updateCustomerStatus(Long id, Customer.CustomerStatus newStatus, String changedBy,
+                                                    String reason, Long designerId, java.time.LocalDate designDueDate,
+                                                    String designPriority, Long wardrobeDesignerId,
+                                                    java.time.LocalDate wardrobeDesignDueDate, String wardrobeDesignPriority,
+                                                    Long changedByUserId, boolean changedByAdmin,
+                                                    Long approveQuotationId) {
         Customer customer = customerRepository.findById(id).orElse(null);
         if (customer == null) {
             return ApiResponse.error("Customer not found");
@@ -298,8 +309,26 @@ public class CustomerServiceImpl implements CustomerService {
         // Moving to Design assigns the design to a designer when the admin does it. Validated before
         // anything is written, so a missing/invalid designer leaves the status unchanged.
         if (newStatus == Customer.CustomerStatus.DESIGN_STAGE) {
+            // One choice per design (the owner's rule, 2026-12-24): the first for the kitchen design
+            // or a customer's only one, the second for the wardrobe design.
+            com.fleetmanagement.kitchencrmbackend.modules.design.service.DesignJobService.DesignChoice first =
+                    new com.fleetmanagement.kitchencrmbackend.modules.design.service.DesignJobService.DesignChoice(
+                            designerId, designDueDate, designPriority);
+            com.fleetmanagement.kitchencrmbackend.modules.design.service.DesignJobService.DesignChoice second =
+                    new com.fleetmanagement.kitchencrmbackend.modules.design.service.DesignJobService.DesignChoice(
+                            wardrobeDesignerId, wardrobeDesignDueDate, wardrobeDesignPriority);
+            java.util.List<String> types = com.fleetmanagement.kitchencrmbackend.modules.design.rules.DesignTypes
+                    .typesOf(customer.getProjectTypes());
+            java.util.Map<String, com.fleetmanagement.kitchencrmbackend.modules.design.service.DesignJobService.DesignChoice>
+                    choices = new java.util.HashMap<>();
+            if (types.size() == 1) {
+                choices.put(types.get(0), designerId != null || wardrobeDesignerId == null ? first : second);
+            } else {
+                choices.put(com.fleetmanagement.kitchencrmbackend.modules.design.rules.DesignTypes.KITCHEN, first);
+                choices.put(com.fleetmanagement.kitchencrmbackend.modules.design.rules.DesignTypes.WARDROBE, second);
+            }
             String designError = designJobService.ensureAssignedForDesignStage(
-                    customer, designerId, designDueDate, designPriority, reason, changedByUserId, changedByAdmin);
+                    customer, choices, reason, changedByUserId, changedByAdmin);
             if (designError != null) {
                 return ApiResponse.error(designError);
             }

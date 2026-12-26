@@ -56,6 +56,17 @@ public interface CustomerService {
     ApiResponse<String> updateCustomerStatus(Long id, Customer.CustomerStatus newStatus, String changedBy, String reason,
                                              Long designerId, java.time.LocalDate designDueDate, String designPriority,
                                              Long changedByUserId, boolean changedByAdmin, Long approveQuotationId);
+
+    /**
+     * The same with a second designer choice for a customer with Kitchen and Wardrobe: the first
+     * ({@code designerId} …) is for the kitchen design (or a customer's only design), the
+     * {@code wardrobe…} ones for the wardrobe design.
+     */
+    ApiResponse<String> updateCustomerStatus(Long id, Customer.CustomerStatus newStatus, String changedBy, String reason,
+                                             Long designerId, java.time.LocalDate designDueDate, String designPriority,
+                                             Long wardrobeDesignerId, java.time.LocalDate wardrobeDesignDueDate,
+                                             String wardrobeDesignPriority, Long changedByUserId, boolean changedByAdmin,
+                                             Long approveQuotationId);
     /** How many customers in each stage; only those matching the project-type filter word when one is given. */
     ApiResponse<Map<String, Long>> getCustomerStatistics(String projectType);
 }

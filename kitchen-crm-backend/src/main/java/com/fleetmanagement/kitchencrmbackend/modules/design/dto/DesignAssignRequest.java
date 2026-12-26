@@ -13,6 +13,8 @@ import lombok.Setter;
 public class DesignAssignRequest {
     @NotNull(message = "Customer is required")
     private Long customerId;
+    /** KITCHEN or WARDROBE; may be left out when the customer has one project type. */
+    private String projectType;
     @NotNull(message = "Choose a designer")
     private Long designerId;
     private LocalDate dueDate;

@@ -141,6 +141,13 @@ public class DesignPhase extends Auditable {
     @Column(name = "current_version")
     private Integer currentVersion;
 
+    /**
+     * KITCHEN or WARDROBE (V175): a customer with both has a design for each. Null only on a design
+     * the previous jar created during a rollback; it then counts as the customer's first type.
+     */
+    @Column(name = "project_type", length = 16)
+    private String projectType;
+
     public enum DesignStatus {
         PLANNING,                    // Initial planning phase
         IN_PROGRESS,                 // Design work in progress

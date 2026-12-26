@@ -221,6 +221,10 @@ public class CustomerController {
             @RequestParam(required = false) @org.springframework.format.annotation.DateTimeFormat(
                     iso = org.springframework.format.annotation.DateTimeFormat.ISO.DATE) java.time.LocalDate designDueDate,
             @RequestParam(required = false) String designPriority,
+            @RequestParam(required = false) Long wardrobeDesignerId,
+            @RequestParam(required = false) @org.springframework.format.annotation.DateTimeFormat(
+                    iso = org.springframework.format.annotation.DateTimeFormat.ISO.DATE) java.time.LocalDate wardrobeDesignDueDate,
+            @RequestParam(required = false) String wardrobeDesignPriority,
             @RequestParam(required = false) Long approveQuotationId,
             @AuthenticationPrincipal UserPrincipal currentUser) {
 
@@ -228,6 +232,7 @@ public class CustomerController {
         // and every other caller, ignores the extras. Confirmed / Lost take the quotations along.
         return ResponseEntity.ok(customerService.updateCustomerStatus(
                 id, status, currentUser.getName(), reason, designerId, designDueDate, designPriority,
+                wardrobeDesignerId, wardrobeDesignDueDate, wardrobeDesignPriority,
                 currentUser.getId(),
                 com.fleetmanagement.kitchencrmbackend.security.ViewerScope.isSuperAdmin(currentUser),
                 approveQuotationId));

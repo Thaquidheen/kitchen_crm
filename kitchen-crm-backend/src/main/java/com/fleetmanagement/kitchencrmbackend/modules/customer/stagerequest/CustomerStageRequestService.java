@@ -104,6 +104,15 @@ public class CustomerStageRequestService {
     }
 
     public ApiResponse<Map<String, Object>> decide(Long id, boolean approve, String note, Long adminId, String adminName) {
+        return decide(id, approve, note, adminId, adminName, null);
+    }
+
+    /**
+     * {@code designTypes}: for a move back to Design Stage, which designs reopen (KITCHEN / WARDROBE).
+     * A customer with both must have it chosen (the owner's rule, 2026-12-24); with one it may be left out.
+     */
+    public ApiResponse<Map<String, Object>> decide(Long id, boolean approve, String note, Long adminId, String adminName,
+                                                   java.util.Collection<String> designTypes) {
         CustomerStageRequest row = repository.findById(id).orElse(null);
         if (row == null) {
             return ApiResponse.error("Request not found");
@@ -124,8 +133,14 @@ public class CustomerStageRequestService {
             String why = (row.getReason() == null ? "Move requested" : row.getReason())
                     + " (asked by " + (row.getRequestedByName() == null ? "staff" : row.getRequestedByName())
                     + (note == null || note.isBlank() ? "" : "; " + note.trim()) + ")";
+            if (to == CustomerStatus.DESIGN_STAGE) {
+                String typeError = designJobService.checkReopenTypes(customer, designTypes);
+                if (typeError != null) {
+                    return ApiResponse.error(typeError);
+                }
+            }
             Outcome outcome = to == CustomerStatus.DESIGN_STAGE
-                    ? backToDesign(customer, why, adminId, adminName)
+                    ? backToDesign(customer, why, adminId, adminName, designTypes)
                     : backToQuotation(customer, why, adminId, adminName);
             if (outcome.error() != null) {
                 return ApiResponse.error(outcome.error());
@@ -148,8 +163,9 @@ public class CustomerStageRequestService {
     private record Outcome(String error, String note) {
     }
 
-    private Outcome backToDesign(Customer customer, String why, Long adminId, String adminName) {
-        designJobService.reopenForRequest(customer, why, adminId);
+    private Outcome backToDesign(Customer customer, String why, Long adminId, String adminName,
+                                 java.util.Collection<String> designTypes) {
+        designJobService.reopenForRequest(customer, why, adminId, designTypes);
         move(customer, CustomerStatus.DESIGN_STAGE, adminName, why);
         // A quotation being prepared is for the design being redone.
         quotationWorkStageEffects.customerMoved(customer.getId(), CustomerStatus.DESIGN_STAGE);

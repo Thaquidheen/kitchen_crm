@@ -10,6 +10,7 @@
  * The table scrolls inside its card with the header pinned: the page itself stays one screen tall.
  */
 import { ProjectTypeTags } from '@/features/customers/components/ProjectTypeTags';
+import { normalizeProjectTypes } from '@/features/customers/projectType';
 import React, { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { RotateCcw, Upload } from 'lucide-react';
@@ -33,7 +34,8 @@ import { DESIGN_STATUS, DesignStatusPill, FileKindIcon, ORIGIN_LABEL, fileLinkPr
 import { FilterSelect, FilterSummary, FiltersToggle, NoMatch, SearchBox, type ActiveFilter } from './DesignFilterControls';
 import { RedesignModal } from './RedesignModal';
 import { UploadDesignModal, type UploadDesignTarget } from './UploadDesignModal';
-import type { DesignJob } from '../types';
+import type { DesignJob, DesignProjectType } from '../types';
+import { designTypeOf, libraryDesignRows, type DesignTypeSwitch } from '../designTypes';
 
 interface Props {
   onOpen: (jobId: number) => void;
@@ -41,6 +43,8 @@ interface Props {
   otherFinished: DesignJob[];
   /** Requesting a redesign is the admin's call; Admin staff see the table without it. */
   canRedesign: boolean;
+  /** Kitchen / Wardrobe from the page: a customer with both has a row for each design. */
+  typeSwitch?: DesignTypeSwitch;
 }
 
 type Filter = 'ALL' | 'MISSING' | 'OTHER';
@@ -53,6 +57,8 @@ interface Row {
   customerProjectTypes?: string[] | null;
   customerPlace?: string | null;
   customerStatus?: string | null;
+  /** Which of the customer's designs this row is. */
+  projectType: DesignProjectType;
   design: DesignJob | null;
 }
 
@@ -82,7 +88,7 @@ const StagePill: React.FC<{ status?: string | null }> = ({ status }) => {
   );
 };
 
-export const DesignLibrary: React.FC<Props> = ({ onOpen, otherFinished, canRedesign }) => {
+export const DesignLibrary: React.FC<Props> = ({ onOpen, otherFinished, canRedesign, typeSwitch = 'ALL' }) => {
   const { data: library = [], isLoading } = useGetDesignLibraryQuery(undefined, {
     pollingInterval: 60000,
     refetchOnFocus: true,
@@ -97,18 +103,20 @@ export const DesignLibrary: React.FC<Props> = ({ onOpen, otherFinished, canRedes
   const { can } = usePermissions();
   const canUploadDesign = can('customers.upload_design');
 
+  // One row per design: a customer with Kitchen and Wardrobe has two (the switch may keep one).
   const libraryRows: Row[] = useMemo(
     () =>
-      library.map((r) => ({
-        key: `c${r.customerId}`,
+      libraryDesignRows(library, typeSwitch).map((r) => ({
+        key: `c${r.customerId}:${r.projectType}`,
         customerId: r.customerId,
         customerName: r.customerName,
         customerProjectTypes: r.customerProjectTypes,
         customerPlace: r.customerPlace,
         customerStatus: r.customerStatus,
+        projectType: r.projectType,
         design: r.design,
       })),
-    [library],
+    [library, typeSwitch],
   );
   const otherRows: Row[] = useMemo(
     () =>
@@ -119,6 +127,7 @@ export const DesignLibrary: React.FC<Props> = ({ onOpen, otherFinished, canRedes
         customerProjectTypes: j.customerProjectTypes,
         customerPlace: j.customerPlace,
         customerStatus: j.customerStatus,
+        projectType: designTypeOf(j),
         design: j,
       })),
     [otherFinished],
@@ -271,7 +280,8 @@ export const DesignLibrary: React.FC<Props> = ({ onOpen, otherFinished, canRedes
                       >
                         {r.customerName}
                       </Link>
-                      <ProjectTypeTags types={r.customerProjectTypes} className="mt-0.5" />
+                      {/* Which of the customer's designs this row is. */}
+                      <ProjectTypeTags types={[r.projectType]} className="mt-0.5" />
                       {r.customerPlace && <div className="text-[11.5px] text-text-500 truncate">{r.customerPlace}</div>}
                     </td>
                     <td className={td}>
@@ -317,6 +327,8 @@ export const DesignLibrary: React.FC<Props> = ({ onOpen, otherFinished, canRedes
                                 customerId: r.customerId,
                                 customerName: r.customerName,
                                 customerStatus: r.customerStatus,
+                                projectType: r.projectType,
+                                designCount: normalizeProjectTypes(r.customerProjectTypes).length,
                                 design: null,
                               })
                             }

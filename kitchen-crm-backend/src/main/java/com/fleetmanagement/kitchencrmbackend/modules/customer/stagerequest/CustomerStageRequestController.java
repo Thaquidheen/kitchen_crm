@@ -85,7 +85,12 @@ public class CustomerStageRequestController {
         }
         boolean approve = body != null && Boolean.TRUE.equals(body.get("approve"));
         Object note = body == null ? null : body.get("note");
-        return respond(service.decide(id, approve, note == null ? null : note.toString(), id(user), user.getName()));
+        // Back to Design Stage: which designs reopen ("KITCHEN", "WARDROBE"); left out for a customer with one.
+        Object types = body == null ? null : body.get("designTypes");
+        List<String> designTypes = types instanceof List<?> list
+                ? list.stream().filter(java.util.Objects::nonNull).map(Object::toString).toList() : null;
+        return respond(service.decide(id, approve, note == null ? null : note.toString(), id(user), user.getName(),
+                designTypes));
     }
 
     @PutMapping("/{id}/cancel")

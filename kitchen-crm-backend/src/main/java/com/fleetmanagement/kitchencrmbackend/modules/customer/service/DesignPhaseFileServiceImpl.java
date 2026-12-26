@@ -49,7 +49,7 @@ public class DesignPhaseFileServiceImpl implements DesignPhaseFileService {
             if (request.getDesignPhaseId() != null) {
                 designPhase = designPhaseRepository.findById(request.getDesignPhaseId()).orElse(null);
             } else if (request.getCustomerId() != null) {
-                designPhase = designPhaseRepository.findByCustomerId(request.getCustomerId()).orElse(null);
+                designPhase = designPhaseRepository.findFirstByCustomerIdOrderByIdDesc(request.getCustomerId()).orElse(null);
             }
 
             if (designPhase == null) {

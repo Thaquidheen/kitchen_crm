@@ -20,4 +20,6 @@ public class DesignLibraryRowDto {
     private String customerStatus;
     /** Null = no design saved for this customer. */
     private DesignJobDto design;
+    /** One per project type the customer has a design for, Kitchen first. {@code design} is the first of them. */
+    private List<DesignJobDto> designs;
 }
