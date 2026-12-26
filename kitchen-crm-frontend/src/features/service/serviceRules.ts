@@ -77,10 +77,18 @@ export const mainStep = (actions: ComplaintAction[]): 'START' | 'RESOLVE' | 'REO
 /** A note or reopening needs something said; starting and resolving do not. */
 export const needsSomething = (action: ComplaintAction): boolean => action === 'NOTE' || action === 'REOPEN';
 
-/** A phone number fit for a tel: link (digits and a leading +), or null when there is none. */
+/**
+ * A phone number fit for a tel: link (digits and a leading +), or null when there is none. The
+ * contact field is free text: with two numbers ("98470 12345 / 94470 54321") the first one is called.
+ */
 export const telOf = (phone: string | null | undefined): string | null => {
-  const t = (phone ?? '').replace(/[^\d+]/g, '');
-  return t.replace(/\D/g, '').length >= 6 ? t : null;
+  for (const part of (phone ?? '').split(/[/,;|]|\bor\b/i)) {
+    const t = part.replace(/[^\d+]/g, '').replace(/(?!^)\+/g, '');
+    if (t.replace(/\D/g, '').length >= 6) {
+      return t;
+    }
+  }
+  return null;
 };
 
 /** Search the list as staff type: customer name, phone, place, what is wrong, or the number. */

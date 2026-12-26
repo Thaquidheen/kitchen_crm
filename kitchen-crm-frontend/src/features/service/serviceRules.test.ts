@@ -45,4 +45,9 @@ describe('telOf', () => {
     expect(telOf('call office')).toBe(null);
     expect(telOf(null)).toBe(null);
   });
+  it('calls the first of two numbers', () => {
+    expect(telOf('98470 12345 / 94470 54321')).toBe('9847012345');
+    expect(telOf('98470 12345, 94470 54321')).toBe('9847012345');
+    expect(telOf('98470 12345 or 94470 54321')).toBe('9847012345');
+  });
 });

@@ -83,11 +83,25 @@ public class ComplaintService {
         return out;
     }
 
-    private static String placeOf(Customer c) {
+    /**
+     * Who may see the customer's phone and street address: as everywhere else in the CRM, only
+     * someone with "See customer details". Without it a complaint shows the name and the place.
+     */
+    private boolean seesCustomer(UserPrincipal user) {
+        return ViewerScope.isSuperAdmin(user) || permissions.can(user, Permission.CUSTOMERS_VIEW);
+    }
+
+    private static String phoneOf(Customer c, boolean full) {
+        return c == null || !full ? null : c.getContact();
+    }
+
+    /** The place; with full sight, the street address when no place was written. */
+    private static String placeOf(Customer c, boolean full) {
         if (c == null) {
             return null;
         }
-        return c.getPlace() != null && !c.getPlace().isBlank() ? c.getPlace() : c.getAddress();
+        boolean hasPlace = c.getPlace() != null && !c.getPlace().isBlank();
+        return hasPlace ? c.getPlace() : full ? c.getAddress() : null;
     }
 
     // ------------------------------------------------------------------------------------ reading
@@ -113,10 +127,11 @@ public class ComplaintService {
                 notes.put(((Number) r[0]).longValue(), Math.max(0, ((Number) r[1]).intValue() - 1));
             }
         }
+        boolean full = seesCustomer(user);
         List<Row> rows = found.stream().map(c -> {
             Customer cu = who.get(c.getCustomerId());
             return new Row(c.getId(), c.getCustomerId(), cu == null ? null : cu.getName(),
-                    cu == null ? null : cu.getContact(), placeOf(cu), c.getProjectType(), c.getCategory(),
+                    phoneOf(cu, full), placeOf(cu, full), c.getProjectType(), c.getCategory(),
                     c.getTitle(), c.getReportedVia(), c.getStatus(), staff.get(c.getRegisteredBy()),
                     c.getCreatedAt(), c.getLastActivityAt(), staff.get(c.getLastActivityBy()), c.getResolvedAt(),
                     notes.getOrDefault(c.getId(), 0));
@@ -155,8 +170,9 @@ public class ComplaintService {
         List<String> types = cu == null ? List.of()
                 : ProjectTypes.list(cu.getProjectTypes()).stream().map(Enum::name).toList();
         boolean edit = canEdit(user);
+        boolean full = seesCustomer(user);
         return new Detail(c.getId(), c.getCustomerId(), cu == null ? null : cu.getName(),
-                cu == null ? null : cu.getContact(), placeOf(cu), types, c.getProjectType(), c.getCategory(),
+                phoneOf(cu, full), placeOf(cu, full), types, c.getProjectType(), c.getCategory(),
                 c.getTitle(), c.getReportedVia(), c.getStatus(), c.getRegisteredBy(), who.get(c.getRegisteredBy()),
                 c.getCreatedAt(), c.getLastActivityAt(), c.getResolvedAt(), who.get(c.getResolvedBy()), edit,
                 ViewerScope.isSuperAdmin(user), edit ? ComplaintRules.allowed(c.getStatus()) : List.of(), list);

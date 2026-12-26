@@ -3,7 +3,7 @@
  * add photos they sent or a voice note. Coming from a customer's page, the customer is already set
  * (?customer=ID).
  */
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import { ArrowLeft, Search, X } from 'lucide-react';
@@ -53,7 +53,7 @@ function CustomerPicker({ onPick }: { onPick: (c: Picked) => void }) {
           type="search"
           value={text}
           onChange={(e) => setText(e.target.value)}
-          placeholder="Type the customer's name, phone or place"
+          placeholder="Type the customer's name or phone"
           aria-label="Find the customer"
           autoFocus
           className={`${FIELD} w-full pl-9`}
@@ -113,8 +113,11 @@ export default function NewComplaintPage() {
   const files = useTicketFiles('photo');
   const [register, { isLoading: saving }] = useRegisterComplaintMutation();
 
+  // The customer from ?customer=ID is put in once; "Change" then really opens the search.
+  const presetApplied = useRef(false);
   useEffect(() => {
-    if (preset && !customer) {
+    if (preset && !presetApplied.current) {
+      presetApplied.current = true;
       setCustomer({
         id: preset.id,
         name: preset.name,
@@ -123,13 +126,16 @@ export default function NewComplaintPage() {
         projectTypes: (preset.projectTypes ?? []) as ComplaintProjectType[],
       });
     }
-  }, [preset, customer]);
+  }, [preset]);
 
-  // A customer with one kind of project: that one. With both: staff choose.
+  // A customer with one kind of project: that one. With both: staff choose (again only when the
+  // customer changes, not when the same one is put back).
   const types = useMemo(() => customer?.projectTypes ?? [], [customer]);
+  const customerId = customer?.id;
   useEffect(() => {
     setProjectType(types.length === 1 ? types[0] : null);
-  }, [types]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- by customer, not by object identity
+  }, [customerId]);
 
   const titleLen = textLength(title);
   const bodyLen = textLength(body);
