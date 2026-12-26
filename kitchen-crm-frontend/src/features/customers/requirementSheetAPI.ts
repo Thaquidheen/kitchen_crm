@@ -46,6 +46,26 @@ export interface RequirementSheet {
   /** The latest change to any item; null while nothing was entered. */
   updatedAt?: string | null;
   updatedByName?: string | null;
+  /** Which sheet this is (several per customer since V177); left out by older servers. */
+  sheetKey?: string;
+  sheetKind?: RequirementSheetKind;
+  sheetName?: string;
+  /** All of the customer's sheets, for the tabs above it. */
+  sheets?: RequirementSheetSummary[];
+}
+
+export type RequirementSheetKind = 'KITCHEN' | 'WARDROBE';
+
+/** One of a customer's sheets: a kitchen or a wardrobe checklist, with its name. */
+export interface RequirementSheetSummary {
+  /** "main" (the first kitchen sheet), a sheet id, or "new-wardrobe" (not written yet). */
+  key: string;
+  kind: RequirementSheetKind;
+  name: string;
+  /** Items marked Needed in it. */
+  needed: number;
+  /** An added sheet can be removed; the first kitchen sheet and an unwritten one cannot. */
+  removable: boolean;
 }
 
 /**
@@ -76,24 +96,32 @@ export const requirementSheetTag = (customerId: number) => ({
 
 export const requirementSheetAPI = baseApi.injectEndpoints({
   endpoints: (builder) => ({
-    getRequirementSheet: builder.query<RequirementSheet, number>({
-      query: (customerId) => `/customers/${customerId}/requirement-sheet`,
+    /** One of the customer's sheets (the first when `sheet` is left out), with the list of all of them. */
+    getRequirementSheet: builder.query<RequirementSheet, { customerId: number; sheet?: string | null }>({
+      query: ({ customerId, sheet }) => ({
+        url: `/customers/${customerId}/requirement-sheet`,
+        params: sheet ? { sheet } : undefined,
+      }),
       transformResponse: unwrap('Failed to load the requirement sheet'),
-      providesTags: (r, e, customerId) => [requirementSheetTag(customerId)],
+      providesTags: (r, e, { customerId }) => [requirementSheetTag(customerId)],
     }),
-    saveRequirementSheet: builder.mutation<RequirementSheet, { customerId: number; items: RequirementItemChange[] }>({
-      query: ({ customerId, items }) => ({
+    saveRequirementSheet: builder.mutation<
+      RequirementSheet,
+      { customerId: number; sheet?: string | null; items: RequirementItemChange[] }
+    >({
+      query: ({ customerId, sheet, items }) => ({
         url: `/customers/${customerId}/requirement-sheet`,
         method: 'PUT',
+        params: sheet ? { sheet } : undefined,
         body: { items },
       }),
       transformResponse: unwrap('Failed to save the requirement sheet'),
       // The saved sheet goes straight into the cache, so the screen does not show the old answers
       // for a moment between clearing its edits and the refetch coming back.
-      async onQueryStarted({ customerId }, { dispatch, queryFulfilled }) {
+      async onQueryStarted({ customerId, sheet }, { dispatch, queryFulfilled }) {
         try {
           const { data } = await queryFulfilled;
-          dispatch(requirementSheetAPI.util.updateQueryData('getRequirementSheet', customerId, () => data));
+          dispatch(requirementSheetAPI.util.updateQueryData('getRequirementSheet', { customerId, sheet }, () => data));
         } catch {
           // The caller shows the error; nothing was saved.
         }
@@ -107,3 +135,41 @@ export const requirementSheetAPI = baseApi.injectEndpoints({
 });
 
 export const { useGetRequirementSheetQuery, useSaveRequirementSheetMutation } = requirementSheetAPI;
+
+type SheetKind = RequirementSheetKind;
+
+/** Adding, renaming and removing sheets. Each answers with the sheet to show next. */
+export const requirementSheetsAPI = requirementSheetAPI.injectEndpoints({
+  endpoints: (builder) => ({
+    addRequirementSheet: builder.mutation<RequirementSheet, { customerId: number; kind: SheetKind; name?: string }>({
+      query: ({ customerId, kind, name }) => ({
+        url: `/customers/${customerId}/requirement-sheet/sheets`,
+        method: 'POST',
+        body: { kind, name },
+      }),
+      transformResponse: unwrap('Could not add the sheet'),
+      invalidatesTags: (r, e, { customerId }) => (e ? [] : [requirementSheetTag(customerId)]),
+    }),
+    renameRequirementSheet: builder.mutation<RequirementSheet, { customerId: number; sheet: string; name: string }>({
+      query: ({ customerId, sheet, name }) => ({
+        url: `/customers/${customerId}/requirement-sheet/sheets/${encodeURIComponent(sheet)}`,
+        method: 'PUT',
+        body: { name },
+      }),
+      transformResponse: unwrap('Could not rename the sheet'),
+      invalidatesTags: (r, e, { customerId }) => (e ? [] : [requirementSheetTag(customerId)]),
+    }),
+    removeRequirementSheet: builder.mutation<RequirementSheet, { customerId: number; sheet: string }>({
+      query: ({ customerId, sheet }) => ({
+        url: `/customers/${customerId}/requirement-sheet/sheets/${encodeURIComponent(sheet)}`,
+        method: 'DELETE',
+      }),
+      transformResponse: unwrap('Could not remove the sheet'),
+      invalidatesTags: (r, e, { customerId }) => (e ? [] : [requirementSheetTag(customerId)]),
+    }),
+  }),
+  overrideExisting: false,
+});
+
+export const { useAddRequirementSheetMutation, useRenameRequirementSheetMutation, useRemoveRequirementSheetMutation } =
+  requirementSheetsAPI;

@@ -6,7 +6,7 @@
 import React, { useState } from 'react';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import { usePermissions } from '@/features/permissions/usePermissions';
-import { RequirementSheet } from '@/features/customers/components/RequirementSheet';
+import { RequirementSheet, SheetTabs } from '@/features/customers/components/RequirementSheet';
 import { isSheetEmpty } from '@/features/customers/requirementSheetRules';
 import { useGetDesignJobRequirementSheetQuery } from '../designAPI';
 
@@ -15,8 +15,10 @@ const sectionLabel = 'text-[10.5px] font-semibold tracking-[0.08em] uppercase te
 export const DesignRequirementSheet: React.FC<{ jobId: number }> = ({ jobId }) => {
   const { can, ready } = usePermissions();
   const [open, setOpen] = useState(false);
+  // Which of the design's kind of sheets is shown (a customer can have several); null = the first.
+  const [sheetKey, setSheetKey] = useState<string | null>(null);
   // Asked only once the permissions are known: the server would refuse it without "See designs".
-  const { data: sheet, isLoading: fetching, isError } = useGetDesignJobRequirementSheetQuery(jobId, {
+  const { data: sheet, isLoading: fetching, isError } = useGetDesignJobRequirementSheetQuery({ id: jobId, sheet: sheetKey }, {
     skip: !ready || !can('designs.view'),
     refetchOnMountOrArgChange: true,
     refetchOnFocus: true,
@@ -56,6 +58,7 @@ export const DesignRequirementSheet: React.FC<{ jobId: number }> = ({ jobId }) =
       {/* Refused or missing is said quietly above: the design itself is still worked on. */}
       {open && sheet && !empty && (
         <div className="mt-2">
+          <SheetTabs sheets={sheet.sheets ?? []} active={sheet.sheetKey} onPick={setSheetKey} />
           <RequirementSheet sheet={sheet} readOnly />
         </div>
       )}

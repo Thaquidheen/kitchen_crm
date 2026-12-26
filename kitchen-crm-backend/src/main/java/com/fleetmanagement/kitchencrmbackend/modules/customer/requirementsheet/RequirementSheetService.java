@@ -128,7 +128,14 @@ public class RequirementSheetService {
         if (key == null || key.isBlank()) {
             return allowed.isEmpty() ? null : allowed.get(0);
         }
-        return allowed.stream().filter(x -> x.key().equals(key.trim())).findFirst().orElse(null);
+        String k = key.trim();
+        SheetRef exact = allowed.stream().filter(x -> x.key().equals(k)).findFirst().orElse(null);
+        if (exact == null && NEW_WARDROBE.equals(k)) {
+            // Asked for the not-yet-written wardrobe sheet after its first save made it a real one
+            // (a second tab, or a refetch in flight): that is the first wardrobe sheet now.
+            return allowed.stream().filter(x -> RequirementSheetCatalogue.WARDROBE.equals(x.kind())).findFirst().orElse(null);
+        }
+        return exact;
     }
 
     /** Why a save is refused; caught in {@link #save}, before anything was written. */
