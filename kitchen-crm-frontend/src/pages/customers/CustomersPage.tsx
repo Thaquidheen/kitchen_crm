@@ -5,7 +5,8 @@
  * table card with integrated toolbar / bulk actions.
  */
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { useDispatch } from 'react-redux';
 import {
   useDeleteCustomerMutation,
@@ -44,12 +45,22 @@ export const STAGE_META: Array<{
 
 export function CustomersPage() {
   const dispatch = useDispatch();
-  const [filters, setFilters] = useState<CustomerListParams>({
+  // The top bar's search opens this page with ?search=…: it starts the list searched.
+  const [searchParams] = useSearchParams();
+  const searchFromBar = searchParams.get('search') ?? '';
+  const [filters, setFilters] = useState<CustomerListParams>(() => ({
     page: 0,
     size: 10,
     sortBy: 'createdAt',
     sortDir: 'desc',
-  });
+    ...(searchFromBar ? { search: searchFromBar } : {}),
+  }));
+  // Searching again from the top bar while already here.
+  useEffect(() => {
+    if (searchFromBar) {
+      setFilters((prev) => (prev.search === searchFromBar ? prev : { ...prev, search: searchFromBar, page: 0 }));
+    }
+  }, [searchFromBar]);
   const [selectedCustomers, setSelectedCustomers] = useState<number[]>([]);
   const [bulkDeleteConfirm, setBulkDeleteConfirm] = useState(false);
   const [bulkStatusChange, setBulkStatusChange] = useState<CustomerStatus | null>(null);
