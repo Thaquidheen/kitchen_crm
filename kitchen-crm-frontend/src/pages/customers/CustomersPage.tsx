@@ -5,7 +5,8 @@
  * table card with integrated toolbar / bulk actions.
  */
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { useLocation } from 'react-router-dom';
 import { useDispatch } from 'react-redux';
 import {
   useDeleteCustomerMutation,
@@ -44,12 +45,32 @@ export const STAGE_META: Array<{
 
 export function CustomersPage() {
   const dispatch = useDispatch();
-  const [filters, setFilters] = useState<CustomerListParams>({
+  // The top bar's search opens this page with the text in the page change (never in the address):
+  // it starts the list searched. Each search is a new history entry, so searching again (even for
+  // the same text) and the back button both work.
+  const location = useLocation();
+  const searchFromBar = (location.state as { search?: string } | null)?.search ?? '';
+  const [filters, setFilters] = useState<CustomerListParams>(() => ({
     page: 0,
     size: 10,
     sortBy: 'createdAt',
     sortDir: 'desc',
-  });
+    ...(searchFromBar ? { search: searchFromBar } : {}),
+  }));
+  const lastBarSearch = useRef(searchFromBar);
+  useEffect(() => {
+    if (searchFromBar) {
+      lastBarSearch.current = searchFromBar;
+      setFilters((prev) => ({ ...prev, search: searchFromBar, page: 0 }));
+    } else if (lastBarSearch.current) {
+      // Back to the page before that search: the list drops the search it brought.
+      const dropped = lastBarSearch.current;
+      lastBarSearch.current = '';
+      setFilters((prev) => (prev.search === dropped ? { ...prev, search: undefined, page: 0 } : prev));
+    }
+    // A new history entry is a new search (location.key), even for the same text.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [location.key]);
   const [selectedCustomers, setSelectedCustomers] = useState<number[]>([]);
   const [bulkDeleteConfirm, setBulkDeleteConfirm] = useState(false);
   const [bulkStatusChange, setBulkStatusChange] = useState<CustomerStatus | null>(null);
